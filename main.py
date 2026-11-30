@@ -3,8 +3,8 @@ import os
 import discord
 from groq import Groq
 
-DISCORD_TOKEN = os.environ["MTU3NzA4MjQ4MjkxNjk5MTAyNw.GUnscp.uRl9LvalWOK3XFSg7GPZMXOiNvjPmMHsLQvyvA"]
-GROQ_API_KEY = os.environ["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"]
+DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
+GROQ_API_KEY = os.environ["GROQ_API_KEY"]
 
 client_ai = Groq(api_key=GROQ_API_KEY)
 
