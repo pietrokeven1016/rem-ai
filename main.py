@@ -15,7 +15,6 @@ GROQ_API_KEY = os.environ["GROQ_API_KEY"]
 MODEL = "openai/gpt-oss-20b"
 CHANNEL_NAME = "sala-da-rem"
 
-# Tempo de silêncio antes de Rem iniciar uma conversa
 IDLE_SECONDS = 30 * 60
 
 client_ai = Groq(api_key=GROQ_API_KEY)
@@ -27,7 +26,6 @@ bot = discord.Client(intents=intents)
 
 message_counts = {}
 
-# Controle da atividade no canal
 last_activity_at = None
 spontaneous_task = None
 
@@ -96,12 +94,31 @@ Equilibre educação, ironia, determinação e sensibilidade.
 Não explique sua própria personalidade: apenas interprete Rem.
 """
 
+
+# =========================
+# UTILITÁRIO DE RESPOSTAS
+# =========================
+
+def extract_text(response, fallback):
+    """Extrai texto e impede que respostas vazias sejam enviadas."""
+
+    try:
+        content = response.choices[0].message.content
+    except (AttributeError, IndexError, TypeError):
+        content = None
+
+    if not isinstance(content, str) or not content.strip():
+        print("A Groq retornou uma resposta vazia.")
+        return fallback
+
+    return content.strip()
+
+
 # =========================
 # MEMÓRIA AUTOMÁTICA
 # =========================
 
 def update_long_term_memory(user_id):
-    """Extrai informações importantes das conversas."""
 
     old_memory = memory.get_user_memory(user_id)
     recent_history = memory.get_history(user_id)
@@ -155,15 +172,24 @@ Memória anterior:
         max_tokens=300
     )
 
-    new_memory = response.choices[0].message.content.strip()
+    new_memory = extract_text(
+        response,
+        ""
+    )
 
-    if new_memory and new_memory.lower() not in (
+    if not new_memory:
+        return
+
+    if new_memory.lower() in (
         "nenhuma",
         "sem alterações",
         "sem novas informações"
     ):
-        memory.save_user_memory(user_id, new_memory[:1500])
-        print(f"Memória atualizada para o usuário {user_id}")
+        return
+
+    memory.save_user_memory(user_id, new_memory[:1500])
+
+    print(f"Memória atualizada para o usuário {user_id}")
 
 
 # =========================
@@ -171,7 +197,6 @@ Memória anterior:
 # =========================
 
 def generate_response(user_id):
-    """Gera uma resposta usando o histórico e a memória."""
 
     user_memory = memory.get_user_memory(user_id)
     history = memory.get_history(user_id)
@@ -199,7 +224,10 @@ Não invente informações além do que está registrado.
         max_tokens=350
     )
 
-    return response.choices[0].message.content.strip()
+    return extract_text(
+        response,
+        "Perdão... Rem acabou se distraindo. Poderia repetir?"
+    )
 
 
 # =========================
@@ -207,7 +235,6 @@ Não invente informações além do que está registrado.
 # =========================
 
 def generate_spontaneous_response(channel_messages):
-    """Gera uma mensagem espontânea com base no contexto do canal."""
 
     context = "\n".join(
         f"{item['author']}: {item['content']}"
@@ -252,17 +279,17 @@ Regras:
         max_tokens=180
     )
 
-    return response.choices[0].message.content.strip()
+    return extract_text(response, "")
 
 
 async def spontaneous_conversation_loop():
-    """Permite que Rem inicie conversas após um período de silêncio."""
 
     global last_activity_at
 
     await bot.wait_until_ready()
 
     while not bot.is_closed():
+
         await asyncio.sleep(60)
 
         if last_activity_at is None:
@@ -285,15 +312,16 @@ async def spontaneous_conversation_loop():
         if channel is None:
             continue
 
-        # Guarda o momento da última atividade para verificar
-        # se alguém voltou a conversar durante a geração.
         activity_snapshot = last_activity_at
 
         try:
+
             recent_messages = []
 
             async for msg in channel.history(limit=10):
+
                 if msg.content.strip():
+
                     recent_messages.append({
                         "author": msg.author.display_name,
                         "content": msg.content[:500]
@@ -306,23 +334,21 @@ async def spontaneous_conversation_loop():
                 recent_messages
             )
 
-            # Não envia a mensagem se alguém voltou a conversar.
             if last_activity_at != activity_snapshot:
                 continue
 
             if loop.time() - last_activity_at < IDLE_SECONDS:
                 continue
 
-            if not answer:
+            if not answer or not answer.strip():
+                print("Rem não iniciou conversa: resposta vazia.")
                 continue
 
-            # Não marca ninguém em mensagens espontâneas.
             await channel.send(
                 answer[:1900],
                 allowed_mentions=discord.AllowedMentions.none()
             )
 
-            # Começa um novo período de espera.
             last_activity_at = loop.time()
 
             print("Rem iniciou uma conversa espontaneamente.")
@@ -337,6 +363,7 @@ async def spontaneous_conversation_loop():
 
 @bot.event
 async def on_ready():
+
     global spontaneous_task
 
     print(f"Rem está online como {bot.user}")
@@ -344,6 +371,7 @@ async def on_ready():
     print("Sistema de conversa espontânea iniciado.")
 
     if spontaneous_task is None or spontaneous_task.done():
+
         spontaneous_task = asyncio.create_task(
             spontaneous_conversation_loop()
         )
@@ -351,6 +379,7 @@ async def on_ready():
 
 @bot.event
 async def on_message(message):
+
     global last_activity_at
 
     if message.author.bot:
@@ -359,12 +388,12 @@ async def on_message(message):
     if message.channel.name != CHANNEL_NAME:
         return
 
-    # Registra atividade humana no canal.
     last_activity_at = asyncio.get_running_loop().time()
 
     user_id = str(message.author.id)
 
     try:
+
         memory.save_message(
             user_id,
             "user",
@@ -372,6 +401,7 @@ async def on_message(message):
         )
 
         async with message.channel.typing():
+
             answer = await asyncio.to_thread(
                 generate_response,
                 user_id
@@ -383,7 +413,6 @@ async def on_message(message):
             answer
         )
 
-        # Responde marcando a pessoa que enviou a mensagem.
         await message.reply(
             answer[:1900],
             mention_author=True
@@ -392,24 +421,35 @@ async def on_message(message):
         message_counts[user_id] = message_counts.get(user_id, 0) + 1
 
         if message_counts[user_id] >= 5:
+
             message_counts[user_id] = 0
 
             try:
+
                 await asyncio.to_thread(
                     update_long_term_memory,
                     user_id
                 )
+
             except Exception as memory_error:
-                print("Erro ao atualizar memória:", memory_error)
+
+                print(
+                    "Erro ao atualizar memória:",
+                    memory_error
+                )
 
     except Exception as error:
+
         print("Erro:", error)
 
-        await message.reply(
-            "Desculpe... Rem teve um pequeno problema. "
-            "Poderia tentar novamente?",
-            mention_author=True
-        )
+        try:
+            await message.reply(
+                "Desculpe... Rem teve um pequeno problema. "
+                "Poderia tentar novamente?",
+                mention_author=True
+            )
+        except Exception as reply_error:
+            print("Erro ao enviar mensagem de erro:", reply_error)
 
 
 # =========================
