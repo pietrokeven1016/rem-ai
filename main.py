@@ -55,7 +55,7 @@ async def on_message(message):
 
     try:
         response = client_ai.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model="openai/gpt-oss-20b",
             messages=[
                 {"role": "system", "content": PERSONALITY},
                 *history[user_id]
