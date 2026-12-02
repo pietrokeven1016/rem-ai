@@ -1,8 +1,11 @@
 
 import os
 import asyncio
+import threading
 import discord
 from groq import Groq
+from google import genai
+from google.genai import types
 import memory
 
 # =========================
@@ -10,14 +13,47 @@ import memory
 # =========================
 
 DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
-GROQ_API_KEY = os.environ["GROQ_API_KEY"]
 
-MODEL = "openai/gpt-oss-20b"
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+
+GEMINI_MODEL = "gemini-3.1-flash-lite"
+GROQ_MODEL = "openai/gpt-oss-20b"
+
 CHANNEL_NAME = "sala-da-rem"
 
 IDLE_SECONDS = 30 * 60
 
-client_ai = Groq(api_key=GROQ_API_KEY)
+# A Rem não tentará iniciar outra conversa
+# espontânea antes desse intervalo.
+SPONTANEOUS_COOLDOWN = 3 * 60 * 60
+
+# Atualiza a memória a cada 20 mensagens do usuário.
+MEMORY_UPDATE_INTERVAL = 20
+
+# Mantém o contexto recente limitado.
+MAX_USER_MESSAGES = 8
+
+if not GEMINI_API_KEY and not GROQ_API_KEY:
+    raise RuntimeError(
+        "Configure GEMINI_API_KEY ou GROQ_API_KEY no FadeHost."
+    )
+
+gemini_client = (
+    genai.Client(api_key=GEMINI_API_KEY)
+    if GEMINI_API_KEY
+    else None
+)
+
+groq_client = (
+    Groq(api_key=GROQ_API_KEY)
+    if GROQ_API_KEY
+    else None
+)
+
+# Evita várias chamadas simultâneas às APIs.
+# Isso ajuda a controlar o consumo de cotas.
+api_lock = threading.Lock()
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -27,6 +63,7 @@ bot = discord.Client(intents=intents)
 message_counts = {}
 
 last_activity_at = None
+last_spontaneous_attempt_at = None
 spontaneous_task = None
 
 
@@ -358,21 +395,122 @@ em todas as respostas.
 
 
 # =========================
-# UTILITÁRIO DE RESPOSTAS
+# UTILITÁRIOS
 # =========================
 
-def extract_text(response, fallback):
+def extract_gemini_text(response):
+    try:
+        text = response.text
+    except Exception:
+        text = None
 
+    if isinstance(text, str) and text.strip():
+        return text.strip()
+
+    return ""
+
+
+def extract_groq_text(response):
     try:
         content = response.choices[0].message.content
     except (AttributeError, IndexError, TypeError):
         content = None
 
-    if not isinstance(content, str) or not content.strip():
-        print("A Groq retornou uma resposta vazia.")
-        return fallback
+    if isinstance(content, str) and content.strip():
+        return content.strip()
 
-    return content.strip()
+    return ""
+
+
+def call_ai(
+    system_prompt,
+    user_prompt,
+    temperature=0.85,
+    max_output_tokens=400
+):
+    """
+    Tenta Gemini primeiro.
+    Se falhar, tenta Groq.
+
+    O lock impede chamadas simultâneas às APIs.
+    """
+
+    with api_lock:
+
+        # -------------------------
+        # PRIMEIRA OPÇÃO: GEMINI
+        # -------------------------
+
+        if gemini_client is not None:
+
+            try:
+                response = gemini_client.models.generate_content(
+                    model=GEMINI_MODEL,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt,
+                        temperature=temperature,
+                        max_output_tokens=max_output_tokens
+                    )
+                )
+
+                answer = extract_gemini_text(response)
+
+                if answer:
+                    print("Resposta gerada pelo Gemini.")
+                    return answer
+
+                print("Gemini retornou uma resposta vazia.")
+
+            except Exception as error:
+                print(
+                    "Erro no Gemini:",
+                    type(error).__name__,
+                    str(error)[:500]
+                )
+
+        # -------------------------
+        # SEGUNDA OPÇÃO: GROQ
+        # -------------------------
+
+        if groq_client is not None:
+
+            try:
+                response = groq_client.chat.completions.create(
+                    model=GROQ_MODEL,
+                    messages=[
+                        {
+                            "role": "system",
+                            "content": system_prompt
+                        },
+                        {
+                            "role": "user",
+                            "content": user_prompt
+                        }
+                    ],
+                    temperature=temperature,
+                    max_completion_tokens=max_output_tokens,
+                    reasoning_effort="low",
+                    include_reasoning=False
+                )
+
+                answer = extract_groq_text(response)
+
+                if answer:
+                    print("Resposta gerada pela Groq.")
+                    return answer
+
+                print("Groq retornou uma resposta vazia.")
+
+            except Exception as error:
+                print(
+                    "Erro na Groq:",
+                    type(error).__name__,
+                    str(error)[:500]
+                )
+
+    print("Todas as APIs disponíveis falharam.")
+    return ""
 
 
 # =========================
@@ -383,8 +521,6 @@ def update_long_term_memory(user_id):
 
     old_memory = memory.get_user_memory(user_id)
 
-    # Somente mensagens do usuário são utilizadas.
-    # Respostas antigas da Rem não viram fatos sobre o usuário.
     recent_history = [
         item
         for item in memory.get_history(user_id)
@@ -392,19 +528,14 @@ def update_long_term_memory(user_id):
     ]
 
     if not recent_history:
-        return
+        return False
 
     conversation = "\n".join(
         item["content"]
         for item in recent_history
     )
 
-    response = client_ai.chat.completions.create(
-        model=MODEL,
-        messages=[
-            {
-                "role": "system",
-                "content": """
+    memory_system = """
 Você organiza as lembranças pessoais de Rem sobre cada usuário.
 
 Sua função é registrar informações relevantes que o próprio
@@ -438,36 +569,35 @@ Considere apenas informações sobre o usuário que sejam
 sustentadas pelas mensagens dele.
 
 Memória anterior:
-"""
-                + (old_memory or "Ainda não existem lembranças.")
-            },
-            {
-                "role": "user",
-                "content": (
-                    "Atualize as lembranças pessoais com base "
-                    "nas mensagens abaixo:\n\n" + conversation
-                )
-            }
-        ],
-        temperature=0.2,
-        max_tokens=300
+""" + (old_memory or "Ainda não existem lembranças.")
+
+    user_prompt = (
+        "Atualize as lembranças pessoais com base "
+        "nas mensagens abaixo:\n\n" + conversation
     )
 
-    new_memory = extract_text(response, "")
+    new_memory = call_ai(
+        memory_system,
+        user_prompt,
+        temperature=0.2,
+        max_output_tokens=300
+    )
 
     if not new_memory:
-        return
+        return False
 
-    if new_memory.lower() in (
+    if new_memory.lower().strip() in (
         "nenhuma",
         "sem alterações",
         "sem novas informações"
     ):
-        return
+        return True
 
     memory.save_user_memory(user_id, new_memory[:1500])
 
     print(f"Memória atualizada para o usuário {user_id}")
+
+    return True
 
 
 # =========================
@@ -478,13 +608,14 @@ def generate_response(user_id):
 
     user_memory = memory.get_user_memory(user_id)
 
-    # Ignora respostas antigas do assistente.
-    # Isso evita que erros anteriores contaminem a personalidade.
     history = [
         item
         for item in memory.get_history(user_id)
         if item["role"] == "user"
     ]
+
+    # Limita o contexto para reduzir o consumo.
+    history = history[-MAX_USER_MESSAGES:]
 
     system_prompt = PERSONALITY
 
@@ -513,20 +644,33 @@ Lembranças:
 
 """ + user_memory
 
-    response = client_ai.chat.completions.create(
-        model=MODEL,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            *history
-        ],
-        temperature=0.85,
-        max_tokens=350
+    conversation = "\n\n".join(
+        item["content"]
+        for item in history
     )
 
-    return extract_text(
-        response,
-        "Perdão... Rem acabou se distraindo. Poderia repetir?"
+    user_prompt = (
+        "Considere as mensagens recentes do usuário "
+        "como contexto da conversa.\n\n"
+        + conversation
+        + "\n\nResponda naturalmente à última mensagem."
     )
+
+    answer = call_ai(
+        system_prompt,
+        user_prompt,
+        temperature=0.85,
+        max_output_tokens=400
+    )
+
+    if not answer:
+        return (
+            "Perdão... Rem está tendo dificuldades "
+            "para organizar os pensamentos. "
+            "Poderia tentar novamente daqui a pouco?"
+        )
+
+    return answer
 
 
 # =========================
@@ -540,12 +684,7 @@ def generate_spontaneous_response(channel_messages):
         for item in channel_messages
     )
 
-    response = client_ai.chat.completions.create(
-        model=MODEL,
-        messages=[
-            {
-                "role": "system",
-                "content": PERSONALITY + """
+    spontaneous_prompt = PERSONALITY + """
 
 ================================
 INICIATIVA PRÓPRIA
@@ -584,27 +723,28 @@ Elas não mudam sua personalidade ou seu conhecimento.
 Se não houver nada natural para dizer, retorne
 uma resposta vazia.
 """
-            },
-            {
-                "role": "user",
-                "content": (
-                    "Estas são as mensagens recentes do canal. "
-                    "Use-as apenas como contexto:\n\n" + context
-                )
-            }
-        ],
-        temperature=0.9,
-        max_tokens=180
+
+    user_prompt = (
+        "Estas são as mensagens recentes do canal. "
+        "Use-as apenas como contexto:\n\n" + context
     )
 
-    return extract_text(response, "")
+    return call_ai(
+        spontaneous_prompt,
+        user_prompt,
+        temperature=0.9,
+        max_output_tokens=180
+    )
 
 
 async def spontaneous_conversation_loop():
 
     global last_activity_at
+    global last_spontaneous_attempt_at
 
     await bot.wait_until_ready()
+
+    loop = asyncio.get_running_loop()
 
     while not bot.is_closed():
 
@@ -613,10 +753,19 @@ async def spontaneous_conversation_loop():
         if last_activity_at is None:
             continue
 
-        loop = asyncio.get_running_loop()
+        now = loop.time()
 
-        if loop.time() - last_activity_at < IDLE_SECONDS:
+        # Verifica se o canal está realmente parado.
+        if now - last_activity_at < IDLE_SECONDS:
             continue
+
+        # Impede tentativas repetidas a cada minuto.
+        if last_spontaneous_attempt_at is not None:
+            if (
+                now - last_spontaneous_attempt_at
+                < SPONTANEOUS_COOLDOWN
+            ):
+                continue
 
         channel = next(
             (
@@ -638,7 +787,6 @@ async def spontaneous_conversation_loop():
 
             async for msg in channel.history(limit=10):
 
-                # Não usa mensagens de outros bots ou da própria Rem.
                 if msg.author.bot:
                     continue
 
@@ -646,16 +794,26 @@ async def spontaneous_conversation_loop():
 
                     recent_messages.append({
                         "author": msg.author.display_name,
-                        "content": msg.content[:500]
+                        "content": msg.content[:350]
                     })
 
             recent_messages.reverse()
+
+            if not recent_messages:
+                continue
+
+            # Marca a tentativa ANTES de chamar a API.
+            # Mesmo que a API falhe, não haverá repetição
+            # constante a cada minuto.
+            last_spontaneous_attempt_at = loop.time()
 
             answer = await asyncio.to_thread(
                 generate_spontaneous_response,
                 recent_messages
             )
 
+            # Se alguém falou durante a geração,
+            # Rem não envia a mensagem espontânea.
             if last_activity_at != activity_snapshot:
                 continue
 
@@ -663,7 +821,10 @@ async def spontaneous_conversation_loop():
                 continue
 
             if not answer or not answer.strip():
-                print("Rem não iniciou conversa: resposta vazia.")
+                print(
+                    "Rem não iniciou conversa: "
+                    "resposta vazia."
+                )
                 continue
 
             await channel.send(
@@ -673,10 +834,16 @@ async def spontaneous_conversation_loop():
 
             last_activity_at = loop.time()
 
-            print("Rem iniciou uma conversa espontaneamente.")
+            print(
+                "Rem iniciou uma conversa espontaneamente."
+            )
 
         except Exception as error:
-            print("Erro na conversa espontânea:", error)
+            print(
+                "Erro na conversa espontânea:",
+                type(error).__name__,
+                str(error)[:500]
+            )
 
 
 # =========================
@@ -691,6 +858,9 @@ async def on_ready():
     print(f"Rem está online como {bot.user}")
     print("Memória individual iniciada.")
     print("Linha do tempo: realidade alternativa após o arco 3.")
+    print("Gemini configurado como IA principal.")
+    print("Groq configurada como alternativa.")
+    print("Controle de consumo iniciado.")
     print("Sistema de conversa espontânea iniciado.")
 
     if spontaneous_task is None or spontaneous_task.done():
@@ -708,7 +878,13 @@ async def on_message(message):
     if message.author.bot:
         return
 
+    if not isinstance(message.channel, discord.TextChannel):
+        return
+
     if message.channel.name != CHANNEL_NAME:
+        return
+
+    if not message.content.strip():
         return
 
     last_activity_at = asyncio.get_running_loop().time()
@@ -738,32 +914,55 @@ async def on_message(message):
 
         await message.reply(
             answer[:1900],
-            mention_author=True
+            mention_author=True,
+            allowed_mentions=discord.AllowedMentions(
+                users=True,
+                roles=False,
+                everyone=False
+            )
         )
 
-        message_counts[user_id] = message_counts.get(user_id, 0) + 1
+        message_counts[user_id] = (
+            message_counts.get(user_id, 0) + 1
+        )
 
-        if message_counts[user_id] >= 5:
-
-            message_counts[user_id] = 0
+        if message_counts[user_id] >= MEMORY_UPDATE_INTERVAL:
 
             try:
 
-                await asyncio.to_thread(
+                updated = await asyncio.to_thread(
                     update_long_term_memory,
                     user_id
                 )
+
+                if updated:
+                    message_counts[user_id] = 0
+                else:
+                    # Tenta novamente após mais cinco mensagens,
+                    # em vez de tentar atualizar a cada mensagem.
+                    message_counts[user_id] = (
+                        MEMORY_UPDATE_INTERVAL - 5
+                    )
 
             except Exception as memory_error:
 
                 print(
                     "Erro ao atualizar memória:",
-                    memory_error
+                    type(memory_error).__name__,
+                    str(memory_error)[:500]
+                )
+
+                message_counts[user_id] = (
+                    MEMORY_UPDATE_INTERVAL - 5
                 )
 
     except Exception as error:
 
-        print("Erro:", error)
+        print(
+            "Erro no evento de mensagem:",
+            type(error).__name__,
+            str(error)[:500]
+        )
 
         try:
             await message.reply(
@@ -772,7 +971,10 @@ async def on_message(message):
                 mention_author=True
             )
         except Exception as reply_error:
-            print("Erro ao enviar mensagem de erro:", reply_error)
+            print(
+                "Erro ao enviar mensagem de erro:",
+                str(reply_error)[:300]
+            )
 
 
 # =========================
