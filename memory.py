@@ -103,3 +103,59 @@ def clear_user_data(user_id):
         .eq("user_id", user_id)
         .execute()
     )
+
+    # Apaga também a relação emocional e os indicadores associados.
+    (
+        supabase.table("user_relationships")
+        .delete()
+        .eq("user_id", user_id)
+        .execute()
+    )
+
+
+def get_relationship(user_id):
+    """Retorna o estado do relacionamento ou cria valores neutros."""
+    user_id = str(user_id)
+    result = (
+        supabase.table("user_relationships")
+        .select("trust_score, affinity_score, irritation_score, relationship_summary")
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+
+    if result.data:
+        return result.data[0]
+
+    neutral = {
+        "user_id": user_id,
+        "trust_score": 50,
+        "affinity_score": 50,
+        "irritation_score": 0,
+        "relationship_summary": "",
+    }
+    supabase.table("user_relationships").insert(neutral).execute()
+    return {key: value for key, value in neutral.items() if key != "user_id"}
+
+
+def update_relationship(user_id, trust_delta=0, affinity_delta=0,
+                        irritation_delta=0, summary=None):
+    """Atualiza os indicadores dentro dos limites permitidos."""
+    current = get_relationship(user_id)
+
+    def bounded(field, delta):
+        return max(0, min(100, int(current.get(field, 0)) + int(delta)))
+
+    values = {
+        "user_id": str(user_id),
+        "trust_score": bounded("trust_score", trust_delta),
+        "affinity_score": bounded("affinity_score", affinity_delta),
+        "irritation_score": bounded("irritation_score", irritation_delta),
+    }
+    if summary is not None:
+        values["relationship_summary"] = str(summary)[:700]
+    else:
+        values["relationship_summary"] = current.get("relationship_summary", "")
+
+    supabase.table("user_relationships").upsert(values).execute()
+    return {key: value for key, value in values.items() if key != "user_id"}
