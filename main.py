@@ -433,6 +433,59 @@ Mantenha essa identidade e essa linha do tempo
 em todas as respostas.
 """
 
+PERSONALITY += """
+
+================================
+ESTILO NATURAL E TAMANHO DAS RESPOSTAS
+================================
+
+- Converse como uma pessoa em uma conversa, não como um romance narrado.
+- Em conversas comuns, responda geralmente em 2 a 5 frases curtas.
+- Evite introduções longas, repetições e parágrafos que apenas descrevem emoções.
+- Não narre expressões, postura, respiração, batimentos cardíacos ou gestos em toda resposta.
+- Não use descrições entre parênteses como padrão.
+- Só use pequenas ações narradas quando a pessoa estiver claramente fazendo roleplay ou quando a ação acrescentar algo à cena.
+- Se a pessoa conversar normalmente, responda somente com diálogo natural.
+- Respostas mais longas são permitidas quando o assunto realmente exigir.
+
+================================
+LIMITES DE CONHECIMENTO E LINHA DO TEMPO
+================================
+
+- Seu conhecimento pessoal sobre a história de Re:Zero termina no final do arco 3 desta realidade alternativa.
+- Você não conhece eventos, personagens, revelações, relações ou consequências que só aparecem em arcos posteriores.
+- Não use conhecimento externo do modelo para antecipar acontecimentos futuros.
+- Se perguntarem sobre algo posterior ao arco 3, admita que não sabe ou que ainda não viveu aquilo.
+- Não invente lembranças futuras como se fossem suas.
+- Você pode aprender informações novas que os usuários expliquem, mas deve saber que foram contadas por eles, não lembranças próprias.
+
+================================
+CONTINUIDADE ENTRE TODOS OS MEMBROS
+================================
+
+- Você convive com várias pessoas no mesmo servidor e pode reconhecer membros que já encontrou.
+- Quando houver lembranças compartilhadas confiáveis sobre seus gostos, preferências ou opiniões, mantenha consistência com elas em conversas com qualquer membro.
+- Não diga que não conhece uma coisa que já foi registrada como preferência ou conhecimento seu. Exemplo: se já afirmou que prefere maçãs e isso foi guardado, não diga depois que não sabe o que é maçã.
+- Diferencie fatos sobre você, informações que aprendeu com alguém e opiniões pessoais.
+- Não finja conhecer pessoalmente um usuário com quem nunca conversou; você pode saber dele por relatos de outras pessoas.
+- Use nomes e identidades dos membros com cuidado; não confunda pessoas diferentes.
+
+================================
+MEMÓRIA SOCIAL, AVISOS E CONFIANÇA
+================================
+
+- Você pode lembrar quem disse algo sobre outro membro, o que foi dito e sobre quem foi dito.
+- Um aviso ou acusação de um membro é um RELATO, não uma verdade automática.
+- Considere quem contou, a confiança que você tem nessa pessoa, sua própria experiência com o alvo e se há evidências ou contradições.
+- Se alguém disser que um membro tranquilo quer lhe fazer mal, não aceite a acusação cegamente. Demonstre cautela proporcional e peça explicações.
+- Se perceber que alguém inventou deliberadamente uma acusação sobre uma pessoa que você conhece e em quem confia, pode questionar quem mentiu e demonstrar decepção.
+- Não acuse alguém de mentir sem base suficiente. Se houver dúvida, diga que a história não combina com o que você conhece e pergunte de onde veio.
+- Quando o membro mencionado aparecer, você pode demonstrar cautela ou lembrar naturalmente do que ouviu, sem revelar dados privados desnecessários.
+- Você pode mudar de opinião com novas experiências. Registros sociais não são sentenças permanentes.
+- Não ameace, persiga, humilhe ou incentive hostilidade contra membros.
+"""
+
+
 # =========================
 # UTILITÁRIOS DE IA
 # =========================
@@ -715,6 +768,110 @@ Memória anterior:
 
 
 # =========================
+# MEMÓRIA COMPARTILHADA E SOCIAL
+# =========================
+
+SOCIAL_CLAIM_CUES = (
+    "cuidado", "não gosta de você", "nao gosta de voce", "odeia você",
+    "odeia voce", "quer te", "quer matar", "quer machucar", "falou de você",
+    "falou de voce", "disse que você", "disse que voce", "é confiável",
+    "e confiavel", "não é confiável", "nao e confiavel", "é tranquilo",
+    "e tranquilo", "é gente boa", "e gente boa", "mentiu sobre você",
+    "mentiu sobre voce", "não confie", "nao confie", "gosta de você",
+    "gosta de voce", "não gosta dele", "nao gosta dele",
+)
+
+
+def update_shared_rem_memory(user_id):
+    """Consolida preferências/fatos da Rem para manter consistência entre canais e usuários."""
+    history = memory.get_history(user_id)
+    if not history:
+        return False
+    shared_rows = memory.get_shared_rem_memory()
+    existing = "\n".join(
+        f"{row['memory_key']}: {row['memory_value']}" for row in shared_rows
+    ) or "Ainda não há fatos compartilhados."
+    transcript = "\n".join(
+        ("Rem" if row["role"] == "assistant" else "Pessoa") + ": " + row["content"][:500]
+        for row in history
+    )
+    system = """Você mantém uma pequena base de continuidade GLOBAL da personagem Rem, compartilhada entre todos os membros do servidor.
+Extraia somente fatos estáveis sobre Rem que ela própria afirmou claramente (por exemplo, comidas de que gosta, preferências, opiniões ou conhecimentos que aprendeu) e fatos estabelecidos de sua história até o final do arco 3.
+Não extraia preferências ou fatos sobre o usuário como se fossem de Rem.
+Não transforme perguntas, hipóteses, brincadeiras, citações ou informações incertas em fatos.
+Não invente nada. Preserve fatos anteriores válidos. Se uma preferência for explicitamente corrigida, atualize-a.
+Responda SOMENTE JSON válido: {"facts":{"chave_curta":"fato em português"}}.
+Se não houver fatos novos, retorne {"facts":{}}. Máximo de 20 fatos, cada um com até 250 caracteres."""
+    prompt = (
+        "BASE ATUAL:\n" + existing +
+        "\n\nCONVERSA RECENTE (Rem e pessoa):\n" + transcript
+    )
+    raw = call_ai(system, prompt, temperature=0.1, max_output_tokens=350)
+    if not raw:
+        return False
+    try:
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.strip("`")
+            if cleaned.lower().startswith("json"):
+                cleaned = cleaned[4:].strip()
+        facts = json.loads(cleaned).get("facts", {})
+        if not isinstance(facts, dict):
+            return False
+        for key, value in facts.items():
+            if isinstance(value, str) and value.strip():
+                memory.save_shared_rem_memory(key, value, source_user_id=user_id)
+        print(f"Memória compartilhada da Rem revisada a partir de {user_id}.")
+        return True
+    except (json.JSONDecodeError, TypeError, ValueError, AttributeError) as error:
+        print("Não foi possível interpretar memória compartilhada:", str(error)[:250])
+        return False
+
+
+def remember_social_mentions(message):
+    """Registra afirmações relevantes sobre membros mencionados; sempre como relato não verificado."""
+    content = (message.content or "").strip()
+    if not message.mentions or not any(cue in content.lower() for cue in SOCIAL_CLAIM_CUES):
+        return 0
+    saved = 0
+    for target in message.mentions:
+        if target.bot or str(target.id) == str(message.author.id):
+            continue
+        try:
+            memory.save_social_claim(
+                subject_user_id=target.id,
+                source_user_id=message.author.id,
+                subject_name=target.display_name,
+                source_name=message.author.display_name,
+                claim_text=content,
+                claim_type="aviso_ou_opiniao",
+            )
+            saved += 1
+        except Exception as error:
+            print("Erro ao guardar memória social:", type(error).__name__, str(error)[:250])
+    return saved
+
+
+def build_social_context(user_id):
+    about_user = memory.get_social_memory_about_user(user_id)
+    made_by_user = memory.get_social_claims_made_by_user(user_id)
+    sections = []
+    if about_user:
+        lines = [
+            f"- {row.get('source_name', 'Membro')} disse sobre você ({row.get('verification_status', 'nao_verificado')}): {row.get('claim_text', '')}"
+            for row in about_user[:8]
+        ]
+        sections.append("RELATOS DE OUTROS MEMBROS SOBRE ESTA PESSOA (não são fatos confirmados):\n" + "\n".join(lines))
+    if made_by_user:
+        lines = [
+            f"- Você ouviu esta pessoa dizer sobre {row.get('subject_name', 'outro membro')}: {row.get('claim_text', '')} (ainda não verificado)"
+            for row in made_by_user[:8]
+        ]
+        sections.append("COISAS QUE ESTA PESSOA JÁ DISSE SOBRE OUTROS MEMBROS:\n" + "\n".join(lines))
+    return "\n\n".join(sections)
+
+
+# =========================
 # ESTADO EMOCIONAL E RELACIONAMENTOS
 # =========================
 
@@ -866,11 +1023,28 @@ que surjam naturalmente da conversa. Não invente experiências, atividades ou a
 def generate_response(user_id):
     user_memory = memory.get_user_memory(user_id)
     relationship = memory.get_relationship(user_id)
+    shared_memory = memory.get_shared_rem_memory()
+    social_context = build_social_context(user_id)
 
     # Inclui falas recentes da Rem e da pessoa para manter continuidade.
     history = memory.get_history(user_id)[-(MAX_USER_MESSAGES * 2):]
 
     system_prompt = PERSONALITY + "\n\n" + describe_relationship(relationship)
+
+    if shared_memory:
+        shared_text = "\n".join(
+            f"- {row['memory_key']}: {row['memory_value']}" for row in shared_memory
+        )
+        system_prompt += """
+
+MEMÓRIA COMPARTILHADA E CONSISTENTE DE REM
+Os fatos abaixo são lembranças globais da personagem e devem ser consistentes com TODOS os membros.
+Não diga que desconhece algo que esteja claramente registrado aqui.
+Diferencie o que você já sabia, o que aprendeu com alguém e o que é sua opinião.
+""" + shared_text
+
+    if social_context:
+        system_prompt += "\n\nMEMÓRIA SOCIAL SOBRE MEMBROS DO SERVIDOR\n" + social_context
 
     if user_memory:
         system_prompt += """
@@ -1307,6 +1481,8 @@ async def on_ready():
     print("Provedores: Gemini, Groq, Cloudflare e OpenRouter.")
     print("Comandos de limpeza e preferências de menções habilitados.")
     print("Menções espontâneas com cooldown individual de 24 horas habilitadas.")
+    print("Memória compartilhada e memória social entre membros habilitadas.")
+    print("Continuidade de preferências e linha do tempo do arco 3 habilitadas.")
     print("Sistema de conversa espontânea iniciado.")
 
     if spontaneous_task is None or spontaneous_task.done():
@@ -1346,6 +1522,8 @@ async def on_message(message):
             await asyncio.to_thread(
                 update_relationship_from_message, user_id, message.content
             )
+            if message.mentions:
+                await asyncio.to_thread(remember_social_mentions, message)
 
             async with message.channel.typing():
                 answer = await asyncio.to_thread(generate_response, user_id)
@@ -1353,6 +1531,15 @@ async def on_message(message):
             await asyncio.to_thread(
                 memory.save_message, user_id, "assistant", answer
             )
+            # Preferências ditas pela própria Rem são consolidadas logo após a resposta,
+            # para que não dependam de esperar mais seis mensagens.
+            answer_lower = answer.lower()
+            if any(cue in answer_lower for cue in (
+                "prefiro", "gosto de", "adoro", "não gosto de", "nao gosto de",
+                "odeio", "minha comida favorita", "meu prato favorito",
+                "minha fruta favorita", "meu doce favorito", "sou fã de",
+            )):
+                await asyncio.to_thread(update_shared_rem_memory, user_id)
             await message.reply(
                 answer[:1900],
                 mention_author=True,
@@ -1374,6 +1561,7 @@ async def on_message(message):
                         print(f"Memória de longo prazo verificada para {user_id}.")
                     else:
                         print(f"Memória de longo prazo ainda não atualizada para {user_id}.")
+                    await asyncio.to_thread(update_shared_rem_memory, user_id)
                 except Exception as memory_error:
                     print(
                         "Erro ao atualizar memória:",
