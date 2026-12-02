@@ -1,7 +1,6 @@
-
 discord.py
-supabase
-google-genai
 groq
+google-genai
 openai
 httpx
+supabase
