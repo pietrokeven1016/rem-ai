@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 from supabase import create_client
 
 SUPABASE_URL = os.environ["SUPABASE_URL"]
@@ -118,14 +119,31 @@ def get_relationship(user_id):
     user_id = str(user_id)
     result = (
         supabase.table("user_relationships")
-        .select("trust_score, affinity_score, irritation_score, relationship_summary")
+        .select("trust_score, affinity_score, irritation_score, relationship_summary, updated_at")
         .eq("user_id", user_id)
         .limit(1)
         .execute()
     )
 
     if result.data:
-        return result.data[0]
+        row = result.data[0]
+        # A irritação diminui lentamente com o tempo, sem apagar
+        # automaticamente a história do relacionamento.
+        updated_at = row.get("updated_at")
+        if updated_at:
+            try:
+                stamp = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+                elapsed_hours = (datetime.now(timezone.utc) - stamp).total_seconds() / 3600
+                decay = int(elapsed_hours // 24)
+                if decay > 0:
+                    row["irritation_score"] = max(0, int(row.get("irritation_score", 0)) - decay)
+                    supabase.table("user_relationships").update({
+                        "irritation_score": row["irritation_score"],
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }).eq("user_id", user_id).execute()
+            except (ValueError, TypeError):
+                pass
+        return row
 
     neutral = {
         "user_id": user_id,
@@ -133,6 +151,7 @@ def get_relationship(user_id):
         "affinity_score": 50,
         "irritation_score": 0,
         "relationship_summary": "",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     supabase.table("user_relationships").insert(neutral).execute()
     return {key: value for key, value in neutral.items() if key != "user_id"}
