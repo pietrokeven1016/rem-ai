@@ -1,4 +1,3 @@
-
 import os
 from supabase import create_client
 
@@ -89,7 +88,7 @@ def save_user_memory(user_id, memory_text):
 def clear_user_data(user_id):
     user_id = str(user_id)
 
-    # Apaga o histórico de conversas desse usuário
+    # Apaga somente o histórico desse usuário.
     (
         supabase.table("conversation_history")
         .delete()
@@ -97,7 +96,7 @@ def clear_user_data(user_id):
         .execute()
     )
 
-    # Apaga a memória de longo prazo desse usuário
+    # Apaga somente a memória de longo prazo desse usuário.
     (
         supabase.table("user_memory")
         .delete()
