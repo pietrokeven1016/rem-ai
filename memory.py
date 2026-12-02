@@ -99,6 +99,9 @@ def clear_user_data(user_id):
     user_id = str(user_id)
     for table in ("conversation_history", "user_memory", "user_relationships"):
         supabase.table(table).delete().eq("user_id", user_id).execute()
+    # Remove relatos sociais em que esta pessoa era a fonte ou o alvo.
+    supabase.table("social_memory").delete().eq("source_user_id", user_id).execute()
+    supabase.table("social_memory").delete().eq("subject_user_id", user_id).execute()
 
 
 def get_relationship(user_id):
@@ -202,3 +205,71 @@ def set_rem_ping_opt_out(user_id, opted_out):
     supabase.table("user_relationships").update({
         "rem_ping_opt_out": bool(opted_out),
     }).eq("user_id", user_id).execute()
+
+
+# =========================
+# MEMÓRIA SOCIAL E MEMÓRIA COMPARTILHADA DA REM
+# =========================
+
+def get_shared_rem_memory(limit=80):
+    """Fatos persistentes sobre Rem que devem ser consistentes entre usuários."""
+    result = (
+        supabase.table("rem_shared_memory")
+        .select("memory_key, memory_value, updated_at")
+        .order("updated_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return result.data or []
+
+
+def save_shared_rem_memory(memory_key, memory_value, source_user_id=None):
+    key = str(memory_key).strip()[:100]
+    value = str(memory_value).strip()[:700]
+    if not key or not value:
+        return
+    supabase.table("rem_shared_memory").upsert({
+        "memory_key": key,
+        "memory_value": value,
+        "source_user_id": str(source_user_id) if source_user_id else None,
+        "updated_at": _now_iso(),
+    }, on_conflict="memory_key").execute()
+
+
+def save_social_claim(subject_user_id, source_user_id, subject_name,
+                      source_name, claim_text, claim_type="relato"):
+    """Guarda uma afirmação sobre alguém como relato não verificado."""
+    supabase.table("social_memory").insert({
+        "subject_user_id": str(subject_user_id),
+        "source_user_id": str(source_user_id),
+        "subject_name": str(subject_name)[:100],
+        "source_name": str(source_name)[:100],
+        "claim_text": str(claim_text)[:1000],
+        "claim_type": str(claim_type)[:40],
+        "verification_status": "nao_verificado",
+        "created_at": _now_iso(),
+    }).execute()
+
+
+def get_social_memory_about_user(user_id, limit=12):
+    result = (
+        supabase.table("social_memory")
+        .select("source_user_id, source_name, subject_name, claim_text, claim_type, verification_status, created_at")
+        .eq("subject_user_id", str(user_id))
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return result.data or []
+
+
+def get_social_claims_made_by_user(user_id, limit=12):
+    result = (
+        supabase.table("social_memory")
+        .select("subject_user_id, subject_name, claim_text, claim_type, verification_status, created_at")
+        .eq("source_user_id", str(user_id))
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return result.data or []
