@@ -1,3 +1,5 @@
-supabase
+
 discord.py
 groq
+supabase
+google-genai
