@@ -5,17 +5,12 @@ from supabase import create_client
 SUPABASE_URL = os.environ["SUPABASE_URL"]
 SUPABASE_SECRET_KEY = os.environ["SUPABASE_SECRET_KEY"]
 
-supabase = create_client(
-    SUPABASE_URL,
-    SUPABASE_SECRET_KEY
-)
+supabase = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
 
 MAX_HISTORY = 12
 
 
 def save_message(user_id, role, content):
-    """Salva uma mensagem no histórico."""
-
     user_id = str(user_id)
 
     supabase.table("conversation_history").insert({
@@ -24,7 +19,6 @@ def save_message(user_id, role, content):
         "content": content
     }).execute()
 
-    # Mantém somente as 12 mensagens mais recentes.
     result = (
         supabase.table("conversation_history")
         .select("id")
@@ -49,8 +43,6 @@ def save_message(user_id, role, content):
 
 
 def get_history(user_id):
-    """Recupera o histórico individual."""
-
     result = (
         supabase.table("conversation_history")
         .select("role, content")
@@ -63,17 +55,12 @@ def get_history(user_id):
     rows = list(reversed(result.data or []))
 
     return [
-        {
-            "role": row["role"],
-            "content": row["content"]
-        }
+        {"role": row["role"], "content": row["content"]}
         for row in rows
     ]
 
 
 def get_user_memory(user_id):
-    """Recupera as lembranças permanentes."""
-
     result = (
         supabase.table("user_memory")
         .select("memory_text")
@@ -89,13 +76,31 @@ def get_user_memory(user_id):
 
 
 def save_user_memory(user_id, memory_text):
-    """Salva ou atualiza as lembranças permanentes."""
-
     (
         supabase.table("user_memory")
         .upsert({
             "user_id": str(user_id),
             "memory_text": memory_text
         })
+        .execute()
+    )
+
+
+def clear_user_data(user_id):
+    user_id = str(user_id)
+
+    # Apaga o histórico de conversas desse usuário
+    (
+        supabase.table("conversation_history")
+        .delete()
+        .eq("user_id", user_id)
+        .execute()
+    )
+
+    # Apaga a memória de longo prazo desse usuário
+    (
+        supabase.table("user_memory")
+        .delete()
+        .eq("user_id", user_id)
         .execute()
     )
