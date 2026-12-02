@@ -1,12 +1,17 @@
-
 import os
 import asyncio
 import threading
+import time
+
 import discord
+import httpx
 from groq import Groq
 from google import genai
 from google.genai import types
+from openai import OpenAI
+
 import memory
+
 
 # =========================
 # CONFIGURAÇÕES
@@ -16,44 +21,69 @@ DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
+CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID")
 
-GEMINI_MODEL = "gemini-3.1-flash-lite"
-GROQ_MODEL = "openai/gpt-oss-20b"
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openrouter/free")
+CLOUDFLARE_MODEL = os.getenv(
+    "CLOUDFLARE_MODEL",
+    "@cf/meta/llama-3.1-8b-instruct"
+)
 
 CHANNEL_NAME = "sala-da-rem"
 
 IDLE_SECONDS = 30 * 60
-
-# A Rem não tentará iniciar outra conversa
-# espontânea antes desse intervalo.
 SPONTANEOUS_COOLDOWN = 3 * 60 * 60
-
-# Atualiza a memória a cada 20 mensagens do usuário.
 MEMORY_UPDATE_INTERVAL = 20
-
-# Mantém o contexto recente limitado.
 MAX_USER_MESSAGES = 8
 
-if not GEMINI_API_KEY and not GROQ_API_KEY:
+# A confirmação de limpeza expira depois de 2 minutos.
+CLEAR_CONFIRMATION_SECONDS = 120
+
+configured_providers = [
+    bool(GEMINI_API_KEY),
+    bool(GROQ_API_KEY),
+    bool(CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID),
+    bool(OPENROUTER_API_KEY),
+]
+
+if not any(configured_providers):
     raise RuntimeError(
-        "Configure GEMINI_API_KEY ou GROQ_API_KEY no FadeHost."
+        "Configure pelo menos uma API: Gemini, Groq, Cloudflare ou OpenRouter."
     )
 
 gemini_client = (
     genai.Client(api_key=GEMINI_API_KEY)
-    if GEMINI_API_KEY
-    else None
+    if GEMINI_API_KEY else None
 )
 
 groq_client = (
     Groq(api_key=GROQ_API_KEY)
-    if GROQ_API_KEY
-    else None
+    if GROQ_API_KEY else None
 )
 
-# Evita várias chamadas simultâneas às APIs.
-# Isso ajuda a controlar o consumo de cotas.
+openrouter_client = (
+    OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=OPENROUTER_API_KEY,
+        timeout=35.0,
+    )
+    if OPENROUTER_API_KEY else None
+)
+
+# Evita chamadas simultâneas às APIs.
 api_lock = threading.Lock()
+
+# Impede que uma API que acabou de falhar seja chamada repetidamente.
+provider_cooldowns = {
+    "Gemini": 0.0,
+    "Groq": 0.0,
+    "Cloudflare": 0.0,
+    "OpenRouter": 0.0,
+}
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -61,15 +91,13 @@ intents.message_content = True
 bot = discord.Client(intents=intents)
 
 message_counts = {}
+user_locks = {}
+pending_memory_clears = {}
 
 last_activity_at = None
 last_spontaneous_attempt_at = None
 spontaneous_task = None
 
-
-# =========================
-# PERSONALIDADE E UNIVERSO
-# =========================
 
 PERSONALITY = """
 Você é Rem, personagem de Re:Zero.
@@ -393,9 +421,8 @@ Mantenha essa identidade e essa linha do tempo
 em todas as respostas.
 """
 
-
 # =========================
-# UTILITÁRIOS
+# UTILITÁRIOS DE IA
 # =========================
 
 def extract_gemini_text(response):
@@ -404,10 +431,7 @@ def extract_gemini_text(response):
     except Exception:
         text = None
 
-    if isinstance(text, str) and text.strip():
-        return text.strip()
-
-    return ""
+    return text.strip() if isinstance(text, str) and text.strip() else ""
 
 
 def extract_groq_text(response):
@@ -416,100 +440,199 @@ def extract_groq_text(response):
     except (AttributeError, IndexError, TypeError):
         content = None
 
-    if isinstance(content, str) and content.strip():
+    return content.strip() if isinstance(content, str) and content.strip() else ""
+
+
+def extract_openai_text(response):
+    try:
+        content = response.choices[0].message.content
+    except (AttributeError, IndexError, TypeError):
+        content = None
+
+    if isinstance(content, str):
         return content.strip()
 
+    # Alguns modelos podem devolver conteúdo em blocos.
+    if isinstance(content, list):
+        pieces = []
+        for item in content:
+            if isinstance(item, dict) and item.get("type") == "text":
+                pieces.append(item.get("text", ""))
+        return "\n".join(pieces).strip()
+
     return ""
+
+
+def provider_cooldown_seconds(error):
+    message = str(error).lower()
+
+    if any(term in message for term in (
+        "429", "rate limit", "rate_limit", "quota",
+        "resource_exhausted", "too many requests"
+    )):
+        return 15 * 60
+
+    if any(term in message for term in (
+        "401", "403", "unauthorized", "forbidden",
+        "invalid api key", "authentication"
+    )):
+        return 60 * 60
+
+    return 3 * 60
+
+
+def mark_provider_failure(name, error):
+    provider_cooldowns[name] = (
+        time.monotonic() + provider_cooldown_seconds(error)
+    )
+    print(
+        f"{name} indisponível temporariamente:",
+        type(error).__name__,
+        str(error)[:350]
+    )
+
+
+def provider_is_ready(name):
+    return time.monotonic() >= provider_cooldowns[name]
+
+
+def call_gemini(system_prompt, user_prompt, temperature, max_output_tokens):
+    response = gemini_client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=user_prompt,
+        config=types.GenerateContentConfig(
+            system_instruction=system_prompt,
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+        ),
+    )
+    return extract_gemini_text(response)
+
+
+def call_groq(system_prompt, user_prompt, temperature, max_output_tokens):
+    response = groq_client.chat.completions.create(
+        model=GROQ_MODEL,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        temperature=temperature,
+        max_completion_tokens=max_output_tokens,
+        reasoning_effort="low",
+        include_reasoning=False,
+    )
+    return extract_groq_text(response)
+
+
+def call_cloudflare(system_prompt, user_prompt, temperature, max_output_tokens):
+    url = (
+        "https://api.cloudflare.com/client/v4/accounts/"
+        f"{CLOUDFLARE_ACCOUNT_ID}/ai/run/{CLOUDFLARE_MODEL}"
+    )
+
+    response = httpx.post(
+        url,
+        headers={
+            "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": temperature,
+            "max_tokens": max_output_tokens,
+        },
+        timeout=35.0,
+    )
+
+    response.raise_for_status()
+    data = response.json()
+
+    if not data.get("success", True):
+        raise RuntimeError(f"Cloudflare retornou erro: {data.get('errors')}")
+
+    result = data.get("result") or {}
+    answer = result.get("response") or result.get("generated_text")
+
+    if not answer and result.get("choices"):
+        try:
+            answer = result["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            answer = ""
+
+    return answer.strip() if isinstance(answer, str) else ""
+
+
+def call_openrouter(system_prompt, user_prompt, temperature, max_output_tokens):
+    response = openrouter_client.chat.completions.create(
+        model=OPENROUTER_MODEL,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        temperature=temperature,
+        max_tokens=max_output_tokens,
+    )
+    return extract_openai_text(response)
 
 
 def call_ai(
     system_prompt,
     user_prompt,
     temperature=0.85,
-    max_output_tokens=400
+    max_output_tokens=400,
 ):
     """
-    Tenta Gemini primeiro.
-    Se falhar, tenta Groq.
+    Ordem de tentativa:
+    1. Gemini
+    2. Groq
+    3. Cloudflare Workers AI
+    4. OpenRouter
 
-    O lock impede chamadas simultâneas às APIs.
+    Um provedor que falhou entra em pausa temporária.
     """
 
+    providers = [
+        ("Gemini", gemini_client, call_gemini),
+        ("Groq", groq_client, call_groq),
+        (
+            "Cloudflare",
+            bool(CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID),
+            call_cloudflare,
+        ),
+        ("OpenRouter", openrouter_client, call_openrouter),
+    ]
+
     with api_lock:
+        for name, available, function in providers:
+            if not available:
+                continue
 
-        # -------------------------
-        # PRIMEIRA OPÇÃO: GEMINI
-        # -------------------------
-
-        if gemini_client is not None:
-
-            try:
-                response = gemini_client.models.generate_content(
-                    model=GEMINI_MODEL,
-                    contents=user_prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_prompt,
-                        temperature=temperature,
-                        max_output_tokens=max_output_tokens
-                    )
-                )
-
-                answer = extract_gemini_text(response)
-
-                if answer:
-                    print("Resposta gerada pelo Gemini.")
-                    return answer
-
-                print("Gemini retornou uma resposta vazia.")
-
-            except Exception as error:
-                print(
-                    "Erro no Gemini:",
-                    type(error).__name__,
-                    str(error)[:500]
-                )
-
-        # -------------------------
-        # SEGUNDA OPÇÃO: GROQ
-        # -------------------------
-
-        if groq_client is not None:
+            if not provider_is_ready(name):
+                print(f"{name} ainda está em período de espera.")
+                continue
 
             try:
-                response = groq_client.chat.completions.create(
-                    model=GROQ_MODEL,
-                    messages=[
-                        {
-                            "role": "system",
-                            "content": system_prompt
-                        },
-                        {
-                            "role": "user",
-                            "content": user_prompt
-                        }
-                    ],
-                    temperature=temperature,
-                    max_completion_tokens=max_output_tokens,
-                    reasoning_effort="low",
-                    include_reasoning=False
+                answer = function(
+                    system_prompt,
+                    user_prompt,
+                    temperature,
+                    max_output_tokens,
                 )
-
-                answer = extract_groq_text(response)
 
                 if answer:
-                    print("Resposta gerada pela Groq.")
+                    print(f"Resposta gerada por {name}.")
+                    provider_cooldowns[name] = 0.0
                     return answer
 
-                print("Groq retornou uma resposta vazia.")
+                raise RuntimeError("O provedor retornou uma resposta vazia.")
 
             except Exception as error:
-                print(
-                    "Erro na Groq:",
-                    type(error).__name__,
-                    str(error)[:500]
-                )
+                mark_provider_failure(name, error)
 
-    print("Todas as APIs disponíveis falharam.")
+    print("Todos os provedores configurados falharam ou estão em espera.")
     return ""
 
 
@@ -518,7 +641,6 @@ def call_ai(
 # =========================
 
 def update_long_term_memory(user_id):
-
     old_memory = memory.get_user_memory(user_id)
 
     recent_history = [
@@ -531,8 +653,7 @@ def update_long_term_memory(user_id):
         return False
 
     conversation = "\n".join(
-        item["content"]
-        for item in recent_history
+        item["content"] for item in recent_history
     )
 
     memory_system = """
@@ -542,7 +663,6 @@ Sua função é registrar informações relevantes que o próprio
 usuário compartilhou.
 
 REGRAS IMPORTANTES:
-
 - Analise somente as mensagens do usuário.
 - Não invente informações.
 - Não transforme respostas antigas da Rem em fatos.
@@ -560,8 +680,6 @@ REGRAS IMPORTANTES:
 - Escreva em português brasileiro.
 - Se não houver informações novas, mantenha as lembranças
   anteriores que sejam válidas.
-- Remova informações anteriores que afirmem incorretamente
-  que Rem conhece tecnologias ou acontecimentos modernos.
 - Limite a memória a aproximadamente 1200 caracteres.
 
 A memória anterior pode conter erros.
@@ -580,7 +698,7 @@ Memória anterior:
         memory_system,
         user_prompt,
         temperature=0.2,
-        max_output_tokens=300
+        max_output_tokens=300,
     )
 
     if not new_memory:
@@ -589,14 +707,12 @@ Memória anterior:
     if new_memory.lower().strip() in (
         "nenhuma",
         "sem alterações",
-        "sem novas informações"
+        "sem novas informações",
     ):
         return True
 
     memory.save_user_memory(user_id, new_memory[:1500])
-
     print(f"Memória atualizada para o usuário {user_id}")
-
     return True
 
 
@@ -605,7 +721,6 @@ Memória anterior:
 # =========================
 
 def generate_response(user_id):
-
     user_memory = memory.get_user_memory(user_id)
 
     history = [
@@ -614,7 +729,6 @@ def generate_response(user_id):
         if item["role"] == "user"
     ]
 
-    # Limita o contexto para reduzir o consumo.
     history = history[-MAX_USER_MESSAGES:]
 
     system_prompt = PERSONALITY
@@ -645,8 +759,7 @@ Lembranças:
 """ + user_memory
 
     conversation = "\n\n".join(
-        item["content"]
-        for item in history
+        item["content"] for item in history
     )
 
     user_prompt = (
@@ -660,7 +773,7 @@ Lembranças:
         system_prompt,
         user_prompt,
         temperature=0.85,
-        max_output_tokens=400
+        max_output_tokens=400,
     )
 
     if not answer:
@@ -678,7 +791,6 @@ Lembranças:
 # =========================
 
 def generate_spontaneous_response(channel_messages):
-
     context = "\n".join(
         f"{item['author']}: {item['content']}"
         for item in channel_messages
@@ -703,7 +815,6 @@ Não aja como uma assistente virtual tentando manter
 um usuário engajado.
 
 REGRAS:
-
 - Não diga que ficou esperando.
 - Não diga que está executando uma função.
 - Não invente acontecimentos pessoais.
@@ -733,21 +844,18 @@ uma resposta vazia.
         spontaneous_prompt,
         user_prompt,
         temperature=0.9,
-        max_output_tokens=180
+        max_output_tokens=180,
     )
 
 
 async def spontaneous_conversation_loop():
-
     global last_activity_at
     global last_spontaneous_attempt_at
 
     await bot.wait_until_ready()
-
     loop = asyncio.get_running_loop()
 
     while not bot.is_closed():
-
         await asyncio.sleep(60)
 
         if last_activity_at is None:
@@ -755,16 +863,11 @@ async def spontaneous_conversation_loop():
 
         now = loop.time()
 
-        # Verifica se o canal está realmente parado.
         if now - last_activity_at < IDLE_SECONDS:
             continue
 
-        # Impede tentativas repetidas a cada minuto.
         if last_spontaneous_attempt_at is not None:
-            if (
-                now - last_spontaneous_attempt_at
-                < SPONTANEOUS_COOLDOWN
-            ):
+            if now - last_spontaneous_attempt_at < SPONTANEOUS_COOLDOWN:
                 continue
 
         channel = next(
@@ -773,7 +876,7 @@ async def spontaneous_conversation_loop():
                 if isinstance(c, discord.TextChannel)
                 and c.name == CHANNEL_NAME
             ),
-            None
+            None,
         )
 
         if channel is None:
@@ -782,38 +885,32 @@ async def spontaneous_conversation_loop():
         activity_snapshot = last_activity_at
 
         try:
-
             recent_messages = []
 
             async for msg in channel.history(limit=10):
-
                 if msg.author.bot:
                     continue
 
                 if msg.content.strip():
-
                     recent_messages.append({
                         "author": msg.author.display_name,
-                        "content": msg.content[:350]
+                        "content": msg.content[:350],
                     })
 
             recent_messages.reverse()
 
             if not recent_messages:
+                last_spontaneous_attempt_at = loop.time()
                 continue
 
-            # Marca a tentativa ANTES de chamar a API.
-            # Mesmo que a API falhe, não haverá repetição
-            # constante a cada minuto.
+            # Registra antes da chamada, mesmo se todos os provedores falharem.
             last_spontaneous_attempt_at = loop.time()
 
             answer = await asyncio.to_thread(
                 generate_spontaneous_response,
-                recent_messages
+                recent_messages,
             )
 
-            # Se alguém falou durante a geração,
-            # Rem não envia a mensagem espontânea.
             if last_activity_at != activity_snapshot:
                 continue
 
@@ -821,29 +918,120 @@ async def spontaneous_conversation_loop():
                 continue
 
             if not answer or not answer.strip():
-                print(
-                    "Rem não iniciou conversa: "
-                    "resposta vazia."
-                )
+                print("Rem não iniciou conversa: resposta vazia.")
                 continue
 
             await channel.send(
                 answer[:1900],
-                allowed_mentions=discord.AllowedMentions.none()
+                allowed_mentions=discord.AllowedMentions.none(),
             )
 
             last_activity_at = loop.time()
-
-            print(
-                "Rem iniciou uma conversa espontaneamente."
-            )
+            print("Rem iniciou uma conversa espontaneamente.")
 
         except Exception as error:
             print(
                 "Erro na conversa espontânea:",
                 type(error).__name__,
-                str(error)[:500]
+                str(error)[:500],
             )
+
+
+# =========================
+# COMANDOS DE MEMÓRIA
+# =========================
+
+async def handle_memory_command(message, user_id):
+    command = message.content.strip().lower()
+    now = asyncio.get_running_loop().time()
+
+    if command == "!limpar_memoria":
+        pending_memory_clears[user_id] = (
+            now + CLEAR_CONFIRMATION_SECONDS
+        )
+
+        await message.reply(
+            "Você está prestes a apagar toda a memória que Rem "
+            "guardou sobre você, incluindo o histórico das conversas.\n\n"
+            "Isso não apaga minha personalidade nem a história de Lugunica.\n\n"
+            "Para continuar, digite `!confirmar_limpeza` em até 2 minutos. "
+            "Para desistir, digite `!cancelar_limpeza`.",
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        return True
+
+    if command == "!cancelar_limpeza":
+        if user_id in pending_memory_clears:
+            pending_memory_clears.pop(user_id, None)
+            await message.reply(
+                "A limpeza foi cancelada. Suas lembranças continuam guardadas.",
+                mention_author=False,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        else:
+            await message.reply(
+                "Não há nenhuma limpeza aguardando confirmação.",
+                mention_author=False,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        return True
+
+    if command == "!confirmar_limpeza":
+        expires_at = pending_memory_clears.get(user_id)
+
+        if expires_at is None:
+            await message.reply(
+                "Não há uma limpeza aguardando confirmação. "
+                "Use `!limpar_memoria` primeiro.",
+                mention_author=False,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            return True
+
+        if now > expires_at:
+            pending_memory_clears.pop(user_id, None)
+            await message.reply(
+                "O prazo de confirmação expirou. "
+                "Se ainda quiser apagar tudo, inicie novamente.",
+                mention_author=False,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            return True
+
+        # Remove a confirmação antes de executar para impedir repetição.
+        pending_memory_clears.pop(user_id, None)
+
+        try:
+            await asyncio.to_thread(memory.clear_user_data, user_id)
+            message_counts[user_id] = 0
+
+            await message.reply(
+                "Pronto. Rem não possui mais o histórico nem as "
+                "lembranças pessoais salvas sobre você. "
+                "Podemos começar novamente.",
+                mention_author=False,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            print(f"Memória e histórico apagados para o usuário {user_id}.")
+
+        except Exception as error:
+            print(
+                "Erro ao limpar memória:",
+                type(error).__name__,
+                str(error)[:500],
+            )
+            await message.reply(
+                "Não consegui concluir a limpeza agora. "
+                "Suas informações podem continuar salvas; "
+                "tente novamente mais tarde.",
+                mention_author=False,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+
+        return True
+
+    return False
 
 
 # =========================
@@ -852,19 +1040,16 @@ async def spontaneous_conversation_loop():
 
 @bot.event
 async def on_ready():
-
     global spontaneous_task
 
     print(f"Rem está online como {bot.user}")
     print("Memória individual iniciada.")
     print("Linha do tempo: realidade alternativa após o arco 3.")
-    print("Gemini configurado como IA principal.")
-    print("Groq configurada como alternativa.")
-    print("Controle de consumo iniciado.")
+    print("Provedores: Gemini, Groq, Cloudflare e OpenRouter.")
+    print("Comandos de limpeza de memória habilitados.")
     print("Sistema de conversa espontânea iniciado.")
 
     if spontaneous_task is None or spontaneous_task.done():
-
         spontaneous_task = asyncio.create_task(
             spontaneous_conversation_loop()
         )
@@ -872,7 +1057,6 @@ async def on_ready():
 
 @bot.event
 async def on_message(message):
-
     global last_activity_at
 
     if message.author.bot:
@@ -887,94 +1071,90 @@ async def on_message(message):
     if not message.content.strip():
         return
 
+    user_id = str(message.author.id)
     last_activity_at = asyncio.get_running_loop().time()
 
-    user_id = str(message.author.id)
+    # Serializa mensagens do mesmo usuário. Assim, uma resposta antiga
+    # não consegue recriar o histórico depois de uma limpeza confirmada.
+    lock = user_locks.setdefault(user_id, asyncio.Lock())
 
-    try:
+    async with lock:
+        if await handle_memory_command(message, user_id):
+            return
 
-        memory.save_message(
-            user_id,
-            "user",
-            f"{message.author.display_name}: {message.content}"
-        )
-
-        async with message.channel.typing():
-
-            answer = await asyncio.to_thread(
-                generate_response,
-                user_id
+        try:
+            memory.save_message(
+                user_id,
+                "user",
+                f"{message.author.display_name}: {message.content}",
             )
 
-        memory.save_message(
-            user_id,
-            "assistant",
-            answer
-        )
-
-        await message.reply(
-            answer[:1900],
-            mention_author=True,
-            allowed_mentions=discord.AllowedMentions(
-                users=True,
-                roles=False,
-                everyone=False
-            )
-        )
-
-        message_counts[user_id] = (
-            message_counts.get(user_id, 0) + 1
-        )
-
-        if message_counts[user_id] >= MEMORY_UPDATE_INTERVAL:
-
-            try:
-
-                updated = await asyncio.to_thread(
-                    update_long_term_memory,
-                    user_id
+            async with message.channel.typing():
+                answer = await asyncio.to_thread(
+                    generate_response,
+                    user_id,
                 )
 
-                if updated:
-                    message_counts[user_id] = 0
-                else:
-                    # Tenta novamente após mais cinco mensagens,
-                    # em vez de tentar atualizar a cada mensagem.
+            memory.save_message(
+                user_id,
+                "assistant",
+                answer,
+            )
+
+            await message.reply(
+                answer[:1900],
+                mention_author=True,
+                allowed_mentions=discord.AllowedMentions(
+                    users=True,
+                    roles=False,
+                    everyone=False,
+                ),
+            )
+
+            message_counts[user_id] = message_counts.get(user_id, 0) + 1
+
+            if message_counts[user_id] >= MEMORY_UPDATE_INTERVAL:
+                try:
+                    updated = await asyncio.to_thread(
+                        update_long_term_memory,
+                        user_id,
+                    )
+
+                    if updated:
+                        message_counts[user_id] = 0
+                    else:
+                        message_counts[user_id] = (
+                            MEMORY_UPDATE_INTERVAL - 5
+                        )
+
+                except Exception as memory_error:
+                    print(
+                        "Erro ao atualizar memória:",
+                        type(memory_error).__name__,
+                        str(memory_error)[:500],
+                    )
                     message_counts[user_id] = (
                         MEMORY_UPDATE_INTERVAL - 5
                     )
 
-            except Exception as memory_error:
-
-                print(
-                    "Erro ao atualizar memória:",
-                    type(memory_error).__name__,
-                    str(memory_error)[:500]
-                )
-
-                message_counts[user_id] = (
-                    MEMORY_UPDATE_INTERVAL - 5
-                )
-
-    except Exception as error:
-
-        print(
-            "Erro no evento de mensagem:",
-            type(error).__name__,
-            str(error)[:500]
-        )
-
-        try:
-            await message.reply(
-                "Perdão... Rem teve um pequeno problema. "
-                "Poderia tentar novamente?",
-                mention_author=True
-            )
-        except Exception as reply_error:
+        except Exception as error:
             print(
-                "Erro ao enviar mensagem de erro:",
-                str(reply_error)[:300]
+                "Erro no evento de mensagem:",
+                type(error).__name__,
+                str(error)[:500],
             )
+
+            try:
+                await message.reply(
+                    "Perdão... Rem teve um pequeno problema. "
+                    "Poderia tentar novamente?",
+                    mention_author=True,
+                )
+            except Exception as reply_error:
+                print(
+                    "Erro ao enviar mensagem de erro:",
+                    str(reply_error)[:300],
+                )
 
 
 # =========================
