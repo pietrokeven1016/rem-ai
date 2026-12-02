@@ -178,3 +178,55 @@ def update_relationship(user_id, trust_delta=0, affinity_delta=0,
 
     supabase.table("user_relationships").upsert(values).execute()
     return {key: value for key, value in values.items() if key != "user_id"}
+
+
+
+def register_interaction(user_id):
+    """Registra uma mensagem recebida para medir a familiaridade com a pessoa."""
+    user_id = str(user_id)
+    get_relationship(user_id)
+    result = (
+        supabase.table("user_relationships")
+        .select("interaction_count")
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    count = 0
+    if result.data:
+        count = int(result.data[0].get("interaction_count") or 0)
+
+    now = datetime.now(timezone.utc).isoformat()
+    supabase.table("user_relationships").update({
+        "interaction_count": count + 1,
+        "last_interaction_at": now,
+    }).eq("user_id", user_id).execute()
+
+
+def get_ping_candidates():
+    """Lista relações que podem ser consideradas para uma menção espontânea."""
+    result = (
+        supabase.table("user_relationships")
+        .select(
+            "user_id, trust_score, affinity_score, irritation_score, "
+            "relationship_summary, interaction_count, last_interaction_at, "
+            "last_rem_ping_at, rem_ping_opt_out"
+        )
+        .execute()
+    )
+    return result.data or []
+
+
+def mark_rem_ping_sent(user_id):
+    now = datetime.now(timezone.utc).isoformat()
+    supabase.table("user_relationships").update({
+        "last_rem_ping_at": now,
+    }).eq("user_id", str(user_id)).execute()
+
+
+def set_rem_ping_opt_out(user_id, opted_out):
+    user_id = str(user_id)
+    get_relationship(user_id)
+    supabase.table("user_relationships").update({
+        "rem_ping_opt_out": bool(opted_out),
+    }).eq("user_id", user_id).execute()
