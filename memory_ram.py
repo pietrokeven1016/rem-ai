@@ -8,7 +8,7 @@ SUPABASE_SECRET_KEY = os.environ["SUPABASE_SECRET_KEY"]
 
 supabase = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
 
-MAX_HISTORY = 12
+MAX_HISTORY = 60
 
 
 def _now_iso():
@@ -84,17 +84,9 @@ def get_user_memory(user_id):
     return result.data[0].get("memory_text") or ""
 
 
-def save_user_memory(user_id, memory_text):
-    supabase.table("ram_user_memory").upsert({
-        "user_id": str(user_id),
-        "memory_text": str(memory_text)[:1500],
-        "updated_at": _now_iso(),
-    }).execute()
-
-
-def count_user_messages_since_memory_update(user_id):
+def get_pending_user_messages(user_id, limit=60):
+    """Retorna mensagens da pessoa ainda não incluídas na memória de Ram."""
     user_id = str(user_id)
-
     saved = (
         supabase.table("ram_user_memory")
         .select("updated_at")
@@ -102,23 +94,32 @@ def count_user_messages_since_memory_update(user_id):
         .limit(1)
         .execute()
     )
-
     query = (
         supabase.table("ram_conversation_history")
-        .select("id")
+        .select("id, content, created_at")
         .eq("user_id", user_id)
         .eq("role", "user")
+        .order("id", desc=False)
+        .limit(max(1, min(int(limit), MAX_HISTORY)))
     )
-
     if saved.data and saved.data[0].get("updated_at"):
-        query = query.gt(
-            "created_at",
-            saved.data[0]["updated_at"]
-        )
-
+        query = query.gt("created_at", saved.data[0]["updated_at"])
     result = query.execute()
+    return result.data or []
 
-    return len(result.data or [])
+
+def save_user_memory(user_id, memory_text, processed_through=None):
+    """Salva memória sem avançar o marcador além das mensagens resumidas."""
+    supabase.table("ram_user_memory").upsert({
+        "user_id": str(user_id),
+        "memory_text": str(memory_text)[:1500],
+        "updated_at": processed_through or _now_iso(),
+    }).execute()
+
+
+def count_user_messages_since_memory_update(user_id):
+    """Conta mensagens ainda não processadas pela memória de longo prazo."""
+    return len(get_pending_user_messages(user_id, limit=MAX_HISTORY))
 
 
 # =========================================
@@ -201,7 +202,7 @@ def get_relationship(user_id):
                 if decay > 0:
                     row["irritation_score"] = max(
                         0,
-                        int(row.get("irritation_score", 0)) - decay
+                        int(row.get("irritation_score") or 0) - decay
                     )
 
                     supabase.table(
@@ -246,10 +247,15 @@ def update_relationship(
     current = get_relationship(user_id)
 
     def bounded(field, delta):
-        return max(
-            0,
-            min(100, int(current.get(field, 0)) + int(delta))
-        )
+        defaults = {
+            "trust_score": 50,
+            "affinity_score": 50,
+            "irritation_score": 0,
+        }
+        base = current.get(field)
+        if base is None:
+            base = defaults[field]
+        return max(0, min(100, int(base) + int(delta)))
 
     values = {
         "user_id": str(user_id),
@@ -320,7 +326,7 @@ def get_ping_candidates():
         "user_id, display_name, trust_score, affinity_score, "
         "irritation_score, relationship_summary, interaction_count, "
         "last_interaction_at, last_ram_ping_at, ram_ping_opt_out"
-    ).execute()
+    ).limit(300).execute()
 
     return result.data or []
 

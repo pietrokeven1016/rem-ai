@@ -7,7 +7,7 @@ SUPABASE_URL = os.environ["SUPABASE_URL"]
 SUPABASE_SECRET_KEY = os.environ["SUPABASE_SECRET_KEY"]
 supabase = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
 
-MAX_HISTORY = 12
+MAX_HISTORY = 60
 
 
 def _now_iso():
@@ -72,16 +72,8 @@ def get_user_memory(user_id):
     return result.data[0].get("memory_text") or ""
 
 
-def save_user_memory(user_id, memory_text):
-    supabase.table("user_memory").upsert({
-        "user_id": str(user_id),
-        "memory_text": str(memory_text)[:1500],
-        "updated_at": _now_iso(),
-    }).execute()
-
-
-def count_user_messages_since_memory_update(user_id):
-    """Conta mensagens do usuário desde a última consolidação de memória."""
+def get_pending_user_messages(user_id, limit=60):
+    """Retorna mensagens ainda não incluídas na última consolidação."""
     user_id = str(user_id)
     saved = (
         supabase.table("user_memory")
@@ -92,14 +84,30 @@ def count_user_messages_since_memory_update(user_id):
     )
     query = (
         supabase.table("conversation_history")
-        .select("id")
+        .select("id, content, created_at")
         .eq("user_id", user_id)
         .eq("role", "user")
+        .order("id", desc=False)
+        .limit(max(1, min(int(limit), MAX_HISTORY)))
     )
     if saved.data and saved.data[0].get("updated_at"):
         query = query.gt("created_at", saved.data[0]["updated_at"])
     result = query.execute()
-    return len(result.data or [])
+    return result.data or []
+
+
+def save_user_memory(user_id, memory_text, processed_through=None):
+    """Salva a memória e, quando informado, o último evento efetivamente resumido."""
+    supabase.table("user_memory").upsert({
+        "user_id": str(user_id),
+        "memory_text": str(memory_text)[:1500],
+        "updated_at": processed_through or _now_iso(),
+    }).execute()
+
+
+def count_user_messages_since_memory_update(user_id):
+    """Conta mensagens ainda não processadas pela memória de longo prazo."""
+    return len(get_pending_user_messages(user_id, limit=MAX_HISTORY))
 
 
 # =========================
@@ -291,7 +299,7 @@ def get_ping_candidates():
         "user_id, display_name, trust_score, affinity_score, "
         "irritation_score, relationship_summary, interaction_count, "
         "last_interaction_at, last_rem_ping_at, rem_ping_opt_out"
-    ).execute()
+    ).limit(300).execute()
 
     return result.data or []
 
