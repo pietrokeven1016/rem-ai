@@ -183,7 +183,7 @@ def get_relationship(user_id):
         supabase.table("ram_user_relationships")
         .select(
             "trust_score, affinity_score, irritation_score, "
-            "relationship_summary, updated_at, display_name"
+            "relationship_summary, updated_at, display_name, interaction_count"
         )
         .eq("user_id", user_id)
         .limit(1)
@@ -272,7 +272,7 @@ def update_relationship(
         "relationship_summary": (
             str(summary)[:700]
             if summary is not None
-            else current.get("relationship_summary", "")
+            else (current.get("relationship_summary") or "")
         ),
         "updated_at": _now_iso(),
     }
@@ -296,30 +296,18 @@ def update_relationship(
 # =========================================
 
 def register_interaction(user_id, display_name=None):
+    """Atualiza nome e última interação com o mínimo de consultas."""
     user_id = str(user_id)
-
-    get_relationship(user_id)
-
-    if display_name:
-        update_user_display_name(user_id, display_name)
-
-    result = (
-        supabase.table("ram_user_relationships")
-        .select("interaction_count")
-        .eq("user_id", user_id)
-        .limit(1)
-        .execute()
-    )
-
-    count = (
-        int(result.data[0].get("interaction_count") or 0)
-        if result.data else 0
-    )
-
-    supabase.table("ram_user_relationships").update({
+    current = get_relationship(user_id)
+    count = int(current.get("interaction_count") or 0)
+    values = {
         "interaction_count": count + 1,
         "last_interaction_at": _now_iso(),
-    }).eq("user_id", user_id).execute()
+    }
+    display_name = str(display_name or "").strip()[:100]
+    if display_name:
+        values["display_name"] = display_name
+    supabase.table("ram_user_relationships").update(values).eq("user_id", user_id).execute()
 
 
 # =========================================
@@ -450,3 +438,107 @@ def save_shared_sisters_memory(
         "created_by": str(created_by)[:20],
         "updated_at": _now_iso(),
     }, on_conflict="memory_key").execute()
+
+
+
+def get_shared_sisters_memory_item(memory_key):
+    """Busca um único registro compartilhado pela chave primária."""
+    result = (
+        supabase.table("sisters_shared_memory")
+        .select(
+            "memory_key, memory_value, source_user_id, "
+            "created_by, created_at, updated_at"
+        )
+        .eq("memory_key", str(memory_key))
+        .limit(1)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+
+def remove_shared_user_contributions(user_id):
+    """Remove only tagged shared events/notes authored by one user.
+
+    Legacy rows without [user:<id>] markers are kept because their author
+    cannot be established safely. No individual memories or relationships
+    are changed by this helper.
+    """
+    user_id = str(user_id)
+    target_marker = f"[user:{user_id[:32]}]"
+    changed = []
+
+    # Rows with an explicit source_user_id are attributable and can be removed
+    # without touching records belonging to other members.
+    try:
+        supabase.table("sisters_shared_memory").delete().eq(
+            "source_user_id", user_id
+        ).execute()
+    except Exception as error:
+        # Continue with line-tagged cleanup; report rather than silently ignore.
+        print("Falha ao remover contribuições atribuídas da memória das irmãs:",
+              type(error).__name__, str(error)[:200])
+
+    for key in ("server_recent_events", "sisters_message_to_ram"):
+        row = get_shared_sisters_memory_item(key)
+        if not row:
+            continue
+
+        original = str(row.get("memory_value") or "")
+        kept_lines = [
+            line for line in original.splitlines()
+            if target_marker not in line
+        ]
+        updated = "\n".join(kept_lines).strip()
+
+        if updated == original.strip():
+            continue
+
+        if key == "server_recent_events":
+            # Empty event list can be removed; tagged records from other users
+            # remain untouched, including untagged legacy lines.
+            if updated:
+                save_shared_sisters_memory(
+                    key, updated, source_user_id=None, created_by="shared"
+                )
+            else:
+                supabase.table("sisters_shared_memory").delete().eq(
+                    "memory_key", key
+                ).execute()
+        else:
+            # Keep the key/status even when the last pending note was removed.
+            remaining_notes = [
+                line for line in kept_lines if line.strip().startswith("- ")
+            ]
+            if remaining_notes:
+                header = "RECADO PENDENTE PARA RAM\n"
+                updated = header + "\n".join(remaining_notes[-2:])
+                updated += "\nStatus: há recados novos aguardando leitura."
+                save_shared_sisters_memory(
+                    key, updated, source_user_id=None, created_by="rem"
+                )
+            else:
+                save_shared_sisters_memory(
+                    key, "Status: não há recados pendentes para Ram.",
+                    source_user_id=None, created_by="shared"
+                )
+
+        changed.append(key)
+
+    return changed
+
+
+def get_verified_sister_episodes(limit=6):
+    """Retorna apenas episódios marcados explicitamente como verificados por administrador.
+
+    Registros antigos de conversas privadas/públicas não são considerados fontes
+    de lembranças. Convenção de chave: verified_episode:<identificador> e
+    created_by='admin_verified'. Não exige tabela ou coluna nova.
+    """
+    rows = get_shared_sisters_memory(limit=80)
+    verified = [
+        row for row in rows
+        if str(row.get("memory_key") or "").startswith("verified_episode:")
+        and row.get("created_by") == "admin_verified"
+        and str(row.get("memory_value") or "").strip()
+    ]
+    return verified[:max(1, min(int(limit), 12))]

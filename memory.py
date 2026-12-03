@@ -157,6 +157,12 @@ def clear_user_data(user_id):
         "subject_user_id", user_id
     ).execute()
 
+    # Shared Rem records explicitly sourced from this user are also personal
+    # contributions. Other members' and global canon records are preserved.
+    supabase.table("rem_shared_memory").delete().eq(
+        "source_user_id", user_id
+    ).execute()
+
 
 # =========================
 # RELACIONAMENTOS
@@ -168,7 +174,7 @@ def get_relationship(user_id):
         supabase.table("user_relationships")
         .select(
             "trust_score, affinity_score, irritation_score, "
-            "relationship_summary, updated_at, display_name"
+            "relationship_summary, updated_at, display_name, interaction_count"
         )
         .eq("user_id", user_id)
         .limit(1)
@@ -247,7 +253,7 @@ def update_relationship(
         "relationship_summary": (
             str(summary)[:700]
             if summary is not None
-            else current.get("relationship_summary", "")
+            else (current.get("relationship_summary") or "")
         ),
         "updated_at": _now_iso(),
     }
@@ -270,31 +276,18 @@ def update_relationship(
 # =========================
 
 def register_interaction(user_id, display_name=None):
+    """Atualiza nome e última interação com o mínimo de consultas."""
     user_id = str(user_id)
-
-    get_relationship(user_id)
-
-    # Atualiza o apelido sempre que a pessoa conversa com Rem.
-    if display_name:
-        update_user_display_name(user_id, display_name)
-
-    result = (
-        supabase.table("user_relationships")
-        .select("interaction_count")
-        .eq("user_id", user_id)
-        .limit(1)
-        .execute()
-    )
-
-    count = (
-        int(result.data[0].get("interaction_count") or 0)
-        if result.data else 0
-    )
-
-    supabase.table("user_relationships").update({
+    current = get_relationship(user_id)
+    count = int(current.get("interaction_count") or 0)
+    values = {
         "interaction_count": count + 1,
         "last_interaction_at": _now_iso(),
-    }).eq("user_id", user_id).execute()
+    }
+    display_name = str(display_name or "").strip()[:100]
+    if display_name:
+        values["display_name"] = display_name
+    supabase.table("user_relationships").update(values).eq("user_id", user_id).execute()
 
 
 # =========================
@@ -334,7 +327,7 @@ def get_shared_rem_memory(limit=80):
     """Fatos persistentes sobre Rem que devem ser consistentes entre usuários."""
     result = (
         supabase.table("rem_shared_memory")
-        .select("memory_key, memory_value, updated_at")
+        .select("memory_key, memory_value, source_user_id, updated_at")
         .order("updated_at", desc=True)
         .limit(limit)
         .execute()
