@@ -1,127 +1,87 @@
-# Rem & Ram AI — revisão integral v5
+# Rem & Ram AI — v6 (relacionamentos individuais)
 
-Projeto de fã com duas contas de Discord independentes (Rem e Ram), executadas no mesmo processo Python. A versão mantém os quatro provedores em fallback e usa Supabase para históricos, memórias individuais, relacionamentos e uma pequena camada compartilhada entre as irmãs.
+Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas no mesmo processo Python.
 
-> Este projeto não é oficial nem afiliado aos criadores de Re:Zero. As personagens e o universo pertencem aos respectivos titulares.
+## Arquivos obrigatórios para a FadeHost/GitHub
 
-## Arquivos necessários para executar
+Envie para a raiz do repositório:
 
-Mantenha estes arquivos juntos na raiz do repositório:
+- `main.py`
+- `memory.py`
+- `memory_ram.py`
+- `character_voice.py`
+- `relationship_engine.py` **(novo e obrigatório)**
+- `requirements.txt`
 
-- `main.py` — dois clientes Discord, geração de respostas, fallback, tarefas espontâneas, figurinhas e comandos.
-- `memory.py` — histórico, memória pessoal e relacionamento da Rem.
-- `memory_ram.py` — histórico, memória pessoal e relacionamento da Ram; memória compartilhada e recados.
-- `character_voice.py` — identidade, personalidade, regras de conhecimento e detecção segura de perguntas sobre a irmã. **É obrigatório**, pois `main.py` importa este módulo.
-- `requirements.txt` — dependências Python.
+O diretório `tests/` é recomendado para manter os testes automatizados no GitHub. Os arquivos Markdown são documentação opcional.
 
-Os documentos Markdown e a pasta `tests/` são auxiliares. Não coloque tokens ou arquivos `.env` no GitHub.
+## O que mudou na v6
 
-## Requisitos
+- Sistema de relacionamento por personagem e por usuário, usando as duas tabelas existentes (`user_relationships` e `ram_user_relationships`).
+- Perfil relacional é incluído nas respostas diretas, menções espontâneas e intervenções da irmã que entra na conversa; cada uma usa sua própria relação com o membro.
+- Avaliação local de sinais claros de gentileza, pedido de desculpas, provocação amistosa, insulto direto e desrespeito à irmã, com reconhecimento de mensagens por menção e variações comuns de português.
+- Mensagens citadas, negadas ou dirigidas a terceiros são ignoradas pelo classificador local quando reconhecíveis.
+- Relações positivas recebem mais calor e familiaridade; relações desgastadas recebem reserva; hostilidade repetida produz respostas mais frias/curtas e limites claros.
+- Pedidos de desculpas melhoram a relação gradualmente, sem apagar o histórico emocional.
+- Rem e Ram nunca compartilham pontuações ou atitudes automaticamente: cada uma usa sua própria tabela.
+- A classificação relacional não faz uma segunda chamada de IA, reduzindo consumo de tokens e dependência de provedores.
+- Tratamento de campos `NULL` antigos nas duas tabelas de relacionamento.
+- Mantidos fallback de quatro provedores, memórias permanentes, histórico, comandos existentes, recados, conversas espontâneas, menção da Ram e figurinhas com cooldown de três minutos.
 
-- Python 3.13
-- `discord.py==2.7.1`
-- Dependências listadas em `requirements.txt`
-- Supabase já configurado com as tabelas existentes do projeto
+## Como o relacionamento muda
+
+| Sinal reconhecido | Efeito gradual |
+|---|---|
+| Gentileza/agradecimento | Aumenta um pouco a afinidade e reduz irritação |
+| Pedido de desculpas sincero | Recupera parte da confiança e reduz irritação |
+| Provocação leve em amizade ou com sinais de brincadeira | Não penaliza automaticamente |
+| Ofensa direta | Reduz confiança/afinidade e aumenta irritação conforme a gravidade |
+| Ofensa repetida à irmã | A personagem pode ficar mais protetora e a relação com o membro piora |
+
+Os valores são internos. As personagens não devem mencionar números, níveis ou pontuação.
+
+## Banco de dados
+
+**Não é necessária migração SQL na v6.** O código usa as tabelas e colunas já existentes:
+
+- Rem: `user_relationships`, `conversation_history`, `user_memory`, `social_memory`, `rem_shared_memory`.
+- Ram: `ram_user_relationships`, `ram_conversation_history`, `ram_user_memory`, `ram_social_memory`.
+- Memória compartilhada: `sisters_shared_memory`.
+
+Nenhuma tabela ou coluna nova foi criada.
 
 ## Variáveis de ambiente
 
-Configure no painel da hospedagem os nomes abaixo. Nunca grave valores de chaves no repositório:
+Mantenha as variáveis já configuradas na hospedagem:
 
-- `DISCORD_TOKEN`
-- `RAM_DISCORD_TOKEN`
-- `GEMINI_API_KEY`
-- `GROQ_API_KEY`
-- `CLOUDFLARE_API_TOKEN`
-- `CLOUDFLARE_ACCOUNT_ID`
-- `OPENROUTER_API_KEY`
-- `SUPABASE_URL`
-- `SUPABASE_SECRET_KEY`
+`DISCORD_TOKEN`, `RAM_DISCORD_TOKEN`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `OPENROUTER_API_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`.
 
-Opcionais: `GEMINI_MODEL`, `GROQ_MODEL`, `CLOUDFLARE_MODEL`, `OPENROUTER_MODEL`.
+Nunca coloque tokens/chaves no GitHub.
 
-## Personalidade e linha do tempo
+## Atualização
 
-A base comportamental fica em `character_voice.py`. A arquitetura compartilha regras de identidade, mas mantém personalidade separada para cada personagem.
+1. Faça backup do repositório atual.
+2. Substitua os seis arquivos obrigatórios pelos desta versão.
+3. Confira que `relationship_engine.py` foi enviado para a raiz do repositório ao lado de `main.py`.
+4. Faça commit/push.
+5. Execute o redeploy na FadeHost.
+6. Confira os logs `[RELAÇÃO]`, `[STICKER]`, `[IRMÃS]` e as mensagens de inicialização.
 
-A linha do tempo deste servidor é uma realidade alternativa depois do arco 3:
-
-- A Baleia Branca e Petelgeuse foram derrotados.
-- Rem manteve todas as lembranças e continua ativa.
-- Nenhuma das duas conhece o Retorno pela Morte.
-- Nenhuma delas viveu acontecimentos posteriores ao arco 3.
-- O membro do Discord não é Subaru; o amor de Rem por Subaru não é transferido a usuários.
-- Conhecimentos modernos precisam ser ensinados dentro da conversa.
-
-Mensagens de usuários são registradas como o que a pessoa escreveu, não como confirmação automática de que toda alegação é verdadeira. Respostas de IA e conversas de roleplay não se tornam lembranças factuais.
-
-## Provedores
-
-Ordem mantida:
-
-1. Gemini
-2. Groq
-3. Cloudflare Workers AI
-4. OpenRouter
-
-Falhas e limites ativam cooldown por provedor. Chamadas são executadas fora do event loop do Discord e protegidas por um lock global para evitar concorrência excessiva na hospedagem limitada. As APIs reais precisam ser verificadas nos logs da hospedagem; testes locais não comprovam disponibilidade de cota.
-
-## Comandos
-
-### Rem
-
-- `!rem_resetar_conversa` — apaga somente o histórico recente de Rem com o membro; preserva memória permanente e relacionamento.
-- `!limpar_memoria` — inicia confirmação para apagar histórico, memória pessoal e relacionamento de Rem.
-- `!confirmar_limpeza` — confirma a limpeza iniciada por `!limpar_memoria`.
-- `!cancelar_limpeza` — cancela a confirmação.
-- `!rem_sem_mencoes` / `!rem_aceitar_mencoes` — controla as iniciativas espontâneas da Rem.
-
-### Ram
-
-- `!ram_resetar_conversa` — apaga somente o histórico recente de Ram com o membro; preserva memória permanente e relacionamento.
-- `!ram_limpar_memoria` — inicia confirmação para apagar histórico, memória pessoal e relacionamento de Ram.
-- `!ram_confirmar_limpeza` — confirma a limpeza iniciada por `!ram_limpar_memoria`.
-- `!ram_cancelar_limpeza` — cancela a confirmação.
-- `!ram_sem_mencoes` / `!ram_aceitar_mencoes` — controla as iniciativas espontâneas da Ram.
-
-As limpezas completas também removem contribuições compartilhadas identificadas com o ID do membro. Linhas antigas sem identificação de autor são preservadas para não apagar dados de outras pessoas; o próprio bot informa essa limitação.
-
-## Recursos preservados e limites
-
-- Dois bots no mesmo processo, com início e tratamento de falhas separados.
-- Resposta da Rem no canal configurado; Ram participa seletivamente quando mencionada, chamada pelo nome, respondendo a uma mensagem dela ou recebendo comando `!ram_`.
-- A resposta da Ram cita a mensagem original e permite a notificação do autor sem liberar menções arbitrárias.
-- Históricos individuais separados; 60 linhas mantidas no banco e até seis mensagens anteriores fornecidas ao modelo.
-- Memória pessoal resumida individual e relacionamentos independentes.
-- Recados de membros encaminhados à Ram por Rem; o sistema não implementa ainda um canal simétrico de recados Ram→Rem.
-- Conversas privadas/públicas e intervenções entre irmãs com cooldowns e limites; uma conversa conjunta exige as duas contas online.
-- Figurinhas nativas do servidor: Rem `1578094972199108618`; Ram `1578094452109611141`. Cooldown de três minutos por personagem; a IA decide se pede a figurinha, e o código controla a validação e o envio.
-- Episódios concretos sobre a irmã só podem ser apresentados como lembrança se houver registro explicitamente verificado (`memory_key` começando com `verified_episode:` e `created_by='admin_verified'`). Sem registro, o bot não inventa a anedota.
-
-Ainda não são recursos completos: diários privados separados, memória formal de promessas, aniversários, enquetes, reações automáticas, status personalizados, envio contextual de imagens, painel administrativo e integração das tabelas de relatos sociais às respostas.
-
-## Supabase
-
-Esta versão não requer nova tabela, coluna, índice nem migração SQL. Ela aproveita as tabelas existentes. Não execute SQL de versões anteriores sem rever permissões e impacto; esta entrega não altera o banco.
-
-A view `user_relationships_visualizacao` foi vista anteriormente com RLS desligado e permissões amplas para `anon`/`authenticated`. Esta versão não modifica essa view. Restrinja o acesso no Supabase se ela não precisar ser pública.
+Não use os comandos de limpeza de memória para instalar a v6. Os registros existentes devem ser preservados.
 
 ## Testes locais
 
-Na raiz do projeto:
+Com Python 3.13 e as dependências instaladas:
 
 ```bash
-python -m py_compile main.py memory.py memory_ram.py character_voice.py
+python -m py_compile main.py memory.py memory_ram.py character_voice.py relationship_engine.py
 python -m unittest discover -s tests -v
 ```
 
-Os testes cobrem regras de personalidade, identificação da irmã, perguntas sobre episódios/manias sem lembrança verificada e limpeza seletiva de memórias compartilhadas usando banco simulado. Não conectam ao Discord, Supabase ou APIs reais.
+Os testes não substituem um teste online no Discord, Supabase e APIs reais. A v6 foi verificada estaticamente e com testes locais/simulados, não com as credenciais de produção.
 
-## Deploy na FadeHost
+## Contexto narrativo
 
-1. Faça backup do repositório atual.
-2. Copie os cinco arquivos de runtime para a raiz do repositório, incluindo `character_voice.py`.
-3. Envie também `README.md` e documentos auxiliares, se desejar.
-4. Faça commit/push e redeploy pelo painel da hospedagem.
-5. Confira os logs de inicialização das duas contas, provedor que gerou a resposta e eventos `[STICKER]`, `[IRMÃS]` e `[PING]`.
+O servidor usa uma realidade alternativa depois do arco 3 de Re:Zero: a Baleia Branca e Petelgeuse foram derrotados, Rem manteve suas memórias e nenhuma das irmãs conhece o Retorno pela Morte. O membro do Discord não é Subaru.
 
-Não é necessário apagar memória, alterar variáveis ou executar SQL para esta versão.
+Este é um projeto de fã, não oficial.

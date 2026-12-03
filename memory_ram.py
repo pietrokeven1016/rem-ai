@@ -192,6 +192,18 @@ def get_relationship(user_id):
 
     if result.data:
         row = result.data[0]
+        # Compatibilidade com linhas antigas/incompletas: algumas colunas
+        # relacionais podem vir vazias em registros legados.
+        defaults = {
+            "trust_score": 50,
+            "affinity_score": 50,
+            "irritation_score": 0,
+            "relationship_summary": "",
+            "interaction_count": 0,
+        }
+        for field, default in defaults.items():
+            if row.get(field) is None:
+                row[field] = default
         updated_at = row.get("updated_at")
 
         if updated_at:

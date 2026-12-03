@@ -1,85 +1,74 @@
-# Auditoria completa do projeto Rem & Ram AI — v5
+# Auditoria técnica e escopo — Rem & Ram AI v6
 
-## Escopo
+## Arquitetura preservada
 
-Revisão estática dos arquivos Python entregues, dos caminhos de geração direta e espontânea, dos módulos de memória e do esquema Supabase compartilhado anteriormente pelo usuário. A auditoria não inclui acesso autenticado ao Discord, Supabase real ou chaves de provedores.
+- Um processo Python com duas instâncias `discord.Client` independentes.
+- Dois módulos de memória: `memory.py` (Rem) e `memory_ram.py` (Ram).
+- Módulo de personalidade compartilhado `character_voice.py`.
+- Novo módulo puro `relationship_engine.py` (sem Supabase, Discord ou provedores).
+- Fallback Gemini → Groq → Cloudflare → OpenRouter preservado.
+- Históricos separados por personagem e usuário.
+- Memórias individuais separadas e relações individuais separadas.
 
-## Matriz de funcionalidades
+## Auditoria por área
 
-| Funcionalidade | Estado | Observações |
+| Área | Situação na v6 | Observação |
 |---|---|---|
-| Personalidade individual da Rem | Implementado | Definição central em `character_voice.py`, carregada pelas respostas e fluxos espontâneos. |
-| Personalidade individual da Ram | Implementado | Voz própria: orgulho, perspicácia, ironia, devoção a Roswaal e vínculo protetor com Rem. |
-| Linha do tempo AU pós-arco 3 | Implementado | Rem manteve memória; nenhuma conhece Retorno pela Morte; sem experiências posteriores. |
-| Memória pessoal da Rem | Parcial | `user_memory` resume dados partilhados pelo usuário; até 1500 caracteres e consolidação periódica. Não é diário estruturado. |
-| Memória pessoal da Ram | Parcial | Mesmo desenho, em tabela própria (`ram_user_memory`). |
-| Histórico individual | Implementado | Tabelas separadas; até 60 registros no banco e até seis mensagens anteriores usadas como contexto. |
-| Relacionamento Rem–usuário | Implementado | Confiança, afinidade, irritação e resumo, separados por ID do Discord. |
-| Relacionamento Ram–usuário | Implementado | Tabela própria; leituras de valores nulos tratadas com padrões neutros. |
-| Memória compartilhada das irmãs | Parcial | Usa `sisters_shared_memory`; eventos e recados são filtrados por procedência. Registros antigos sem autor não são promovidos a fatos. |
-| Memória própria da Rem (`rem_shared_memory`) | Parcial | Somente chaves `verified:` e `canon:` entram como contexto confiável; registros legados ficam preservados, mas não viram fatos automaticamente. |
-| Proteção contra lembranças inventadas | Parcial/fortalecida | Episódios concretos exigem chave `verified_episode:` e `created_by='admin_verified'`; manias não documentadas usam apenas traços gerais confirmados. Modelos ainda podem errar em assuntos não reconhecidos pelo classificador. |
-| Memória social Rem | Parcial | Funções para registrar/consultar relatos não verificados; não é uma fonte factual direta na geração. |
-| Memória social Ram | Parcial | Mesmo estado em `ram_social_memory`. |
-| Conversa pública entre irmãs | Implementado com limites | Exige ambas online, começa após inatividade, cooldown e limite máximo de 20 mensagens; pode encerrar antes. |
-| Conversa privada entre irmãs | Parcial | Roleplay interno guardado para evitar repetição; não constitui diário factual. |
-| Intervenção ocasional da outra irmã | Implementado com limites | Chance baixa, cooldown e envio pela conta própria da irmã. |
-| Recados para Ram via Rem | Implementado | Mensagens explicitamente direcionadas a Ram; até dois recados pendentes e consumo apenas dos incluídos na resposta. |
-| Recados Ram→Rem | Não implementado | Não existe fluxo simétrico. |
-| Menções espontâneas da Rem | Implementado com critérios | Consentimento, relacionamento, interação mínima, cooldown por pessoa e global. |
-| Menções espontâneas da Ram | Implementado com critérios | Fluxo independente, mesmos requisitos gerais com janela própria. |
-| Resposta seletiva da Ram | Implementado | Menção direta, resposta à mensagem dela, chamada pelo nome ou comando `!ram_`. |
-| Resposta em reply da Ram | Implementado no código | Usa `message.reply`, `mention_author=True` e `AllowedMentions` restrito ao autor respondido. Requer teste no Discord real. |
-| Figurinhas nativas | Implementado no código | IDs exclusivos, decisão JSON da IA, envio após texto e cooldown de 3 minutos por personagem com lock. Requer teste real de permissões e IDs. |
-| Fallback de IA | Implementado no código | Gemini → Groq → Cloudflare → OpenRouter; cooldown por provedor. Disponibilidade/cotas exigem verificação ao vivo. |
-| Inicialização dos dois bots | Implementado no código | Clientes independentes no mesmo processo e tratamento de falha de inicialização por cliente. |
-| Comandos de histórico | Implementado | `!rem_resetar_conversa` e `!ram_resetar_conversa` preservam memória permanente. |
-| Limpeza total individual | Implementado com limite documentado | Exige confirmação; remove histórico, memória, relação, relatos sociais e contribuições compartilhadas identificáveis. Entradas antigas sem autor são preservadas para não apagar outros membros. |
-| Preferência de menções | Implementado | Comandos `!rem_sem_mencoes`, `!rem_aceitar_mencoes`, `!ram_sem_mencoes`, `!ram_aceitar_mencoes`. |
-| Reações automáticas | Não implementado | Sem regra/handler próprio. |
-| Aniversários | Não implementado | Não há calendário de datas pessoais. |
-| Enquetes | Não implementado | Não há participação automática em polls. |
-| Status personalizados | Não implementado | Presença estática/sem rotina de atividade contextual. |
-| Envio contextual de imagens | Não implementado | Sem catálogo/fonte de imagens e sem decisão contextual. |
-| Diário pessoal de cada irmã | Não implementado | Conversas privadas não equivalem a diário independente. |
-| Pensamentos privados persistentes | Não implementado | Não há armazenamento separado por personagem para pensamentos que não foram compartilhados. |
-| Promessas e acompanhamento futuro | Não implementado | Memória textual pode resumir projetos, mas não existe agenda estruturada ou scheduler de promessas. |
-| Administração avançada de memórias | Não implementado | Não há painel/commands de leitura, verificação ou curadoria por administrador. |
+| Personalidade Rem/Ram | Implementada | Base comum e perfis separados; GDD adaptado à realidade alternativa pós-arco 3 |
+| Voz conforme relação | Implementada | Contexto relacional específico anexado nas respostas diretas e menções espontâneas |
+| Memória individual Rem | Preservada | `user_memory` e histórico existente |
+| Memória individual Ram | Preservada | `ram_user_memory` e histórico existente |
+| Relação individual Rem | Aprimorada | `user_relationships` |
+| Relação individual Ram | Aprimorada | `ram_user_relationships` |
+| Classificação emocional | Substituída | Regras locais, sem chamada de IA extra; conserva contexto e é conservadora com brincadeiras |
+| Memória social | Preservada | Não é automaticamente promovida a fato |
+| Memória compartilhada | Preservada | Episódios específicos continuam exigindo chave/autor verificado |
+| Recados Rem → Ram | Preservados | Marcados como recebidos somente quando inseridos no prompt |
+| Conversas entre irmãs | Preservadas | Continua com limites e proteção contra ciclos |
+| Menções espontâneas | Preservadas | Cooldowns e opt-out existentes |
+| Menção/resposta da Ram | Preservada | Reply nativo ao Discord e menção controlada |
+| Figurinhas nativas | Preservadas | Cooldown separado de três minutos; decisão e envio isolados |
+| Fallback de provedores | Preservado | Nenhum provedor removido |
+| Inicialização dupla | Preservada | Exceções de cada cliente são isoladas |
+| Supabase | Sem migração | Nenhuma tabela ou coluna nova |
 
-## Problemas corrigidos nesta revisão
+## Problema encontrado e corrigido
 
-1. Respostas geradas não são aceitas como prova factual para episódios do passado.
-2. Mensagens humanas no canal são tratadas como o que a pessoa disse, não como prova automática de que sua alegação é verdadeira.
-3. IDs internos `[message:...]` e `[user:...]` são removidos antes do contexto chegar ao modelo.
-4. Perguntas sobre manias/hábitos sem registro recebem fatos gerais sustentados pelo GDD, sem anedota inventada.
-5. Recados são identificados como mensagem do membro encaminhada por Rem, não como fala dela.
-6. A limpeza completa remove registros compartilhados explicitamente atribuídos ao ID do membro e contribuições marcadas em linhas; mantém legado sem atribuição.
-7. Locks protegem escrita de eventos/recados compartilhados e envio concorrente de stickers.
-8. Campos de resumo de relacionamento que podem conter NULL no esquema da Ram agora usam fallback neutro.
-8. O consumo de recados marca apenas a cópia efetivamente incluída no prompt da Ram.
+Na v5, os indicadores de confiança/afinidade/irritação já existiam, mas a atualização dependia de uma lista curta de palavras-chave e de uma segunda chamada de IA para classificar o contexto. Variações como `vc é muito chata`, agradecimentos e provocações podiam passar sem efeito, e a classificação consumia cotas de provedores.
 
-## Compatibilidade Supabase
+Na v6:
 
-A estrutura informada pelo usuário contém as chaves primárias necessárias para `upsert` em `user_memory(user_id)`, `ram_user_memory(user_id)`, `user_relationships(user_id)`, `ram_user_relationships(user_id)`, `rem_shared_memory(memory_key)` e `sisters_shared_memory(memory_key)`. As tabelas de histórico têm `id` identity/primary key e as colunas utilizadas pelo código. Nenhuma migração é necessária nesta entrega.
+- A classificação fica em `relationship_engine.py` e é determinística para casos claros.
+- Brincadeiras leves em relações próximas são tratadas com cuidado.
+- Insultos repetidos deixam de ser considerados apenas brincadeira.
+- Desculpas sinceras reduzem irritação e recuperam confiança gradualmente.
+- Perfis de comportamento são diferentes por personagem e por usuário.
+- Não se apaga nenhum dado de relacionamento ou memória existente.
 
-A view `user_relationships_visualizacao` apareceu anteriormente com RLS desativado e grants para `anon` e `authenticated`. Esta entrega não modifica a view nem suas permissões; a configuração deve ser revisada no painel Supabase.
+## Compatibilidade com o esquema fornecido
 
-## Desempenho e hospedagem
+As tabelas e colunas usadas já existem no Supabase do projeto. Foram conferidos os campos:
 
-- Histórico limitado, contexto de modelo reduzido a seis turnos.
-- Polling espontâneo de 10 em 10 minutos; cooldowns de várias horas.
-- Um único lock global para evitar chamadas simultâneas excessivas aos provedores.
-- Supabase síncrono em rotinas de eventos deve ser executado por `asyncio.to_thread`.
-- Duas contas Discord compartilham o mesmo processo; conversa entre irmãs exige ambas conectadas, mas o loop de ping usa a conta que estiver online.
-- Não foram adicionados serviços, workers externos ou dependências novas além do módulo local `character_voice.py`.
+- `user_relationships`: `user_id`, `trust_score`, `affinity_score`, `irritation_score`, `relationship_summary`, `updated_at`, `display_name`, `interaction_count`, entre outros.
+- `ram_user_relationships`: os mesmos campos relacionais, com possibilidade de `NULL` em scores antigos.
 
-## Verificações realizadas
+A leitura agora normaliza `NULL` numéricos para valores neutros em memória antes de calcular o perfil. Nenhuma atualização DDL é necessária.
 
-- `py_compile` em `main.py`, `memory.py`, `memory_ram.py` e `character_voice.py` sob Python 3.13.
-- 14 testes unitários executados com sucesso.
-- Smoke test de importação do `main.py` com SDKs externos simulados; nenhuma API/Discord/Supabase real foi chamada.
-- ZIP validado após geração.
+## Verificação executada
 
-## Limitações da verificação
+- `py_compile` em `main.py`, `memory.py`, `memory_ram.py`, `character_voice.py` e `relationship_engine.py`.
+- 44 testes unitários passaram em Python 3.13.5.
+- Testes do mecanismo de relacionamento cobrem insulto direto, ofensa à irmã, menção direta, brincadeira, repetição, elogios, pedidos de desculpas, citações, negações, perfis distintos e limiares de desgaste/hostilidade.
+- Teste de importação de `main.py` com SDKs externos simulados e verificação manual da estrutura dos históricos por papel para os formatos Chat Completions e Gemini.
+- Testes simulados verificam tratamento de `NULL` nas duas tabelas de relacionamento.
+- Testes de memória compartilhada preexistentes continuam passando.
 
-Não houve conexão real com Discord, provedores de IA, Supabase ou FadeHost. Portanto, envio de stickers, permissões, rate limits, autenticação, RLS, latência e disponibilidade dos modelos ainda devem ser testados na hospedagem. A aprovação sintática e dos testes unitários não equivale a teste end-to-end.
+## O que não foi validado em produção
+
+Não foram executados testes autenticados com Discord real, Supabase real, Gemini, Groq, Cloudflare ou OpenRouter. A compilação e os testes unitários não garantem que permissões externas, cotas de API, disponibilidade do sticker ou comportamento do modelo hospedado funcionem em produção.
+
+## Limitações e próximos aprimoramentos
+
+- A classificação local não entende toda ironia ou gíria. Em casos ambíguos, prefere manter a relação inalterada.
+- Diários privados, promessas formais, aniversários, reações automáticas e recados Ram → Rem continuam fora do escopo implementado.
+- A view `user_relationships_visualizacao` com privilégios `anon`/`authenticated` observados na auditoria anterior merece revisão de segurança separada; esta atualização não altera permissões do banco.

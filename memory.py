@@ -183,6 +183,18 @@ def get_relationship(user_id):
 
     if result.data:
         row = result.data[0]
+        # Compatibilidade com linhas antigas/incompletas: algumas colunas
+        # relacionais podem vir vazias em registros legados.
+        defaults = {
+            "trust_score": 50,
+            "affinity_score": 50,
+            "irritation_score": 0,
+            "relationship_summary": "",
+            "interaction_count": 0,
+        }
+        for field, default in defaults.items():
+            if row.get(field) is None:
+                row[field] = default
         updated_at = row.get("updated_at")
 
         if updated_at:
@@ -199,7 +211,7 @@ def get_relationship(user_id):
                 if decay > 0:
                     row["irritation_score"] = max(
                         0,
-                        int(row.get("irritation_score", 0)) - decay
+                        int(row.get("irritation_score") or 0) - decay
                     )
 
                     supabase.table("user_relationships").update({
@@ -242,7 +254,9 @@ def update_relationship(
     def bounded(field, delta):
         return max(
             0,
-            min(100, int(current.get(field, 0)) + int(delta))
+            min(100, int(current.get(field) if current.get(field) is not None else {
+                "trust_score": 50, "affinity_score": 50, "irritation_score": 0
+            }[field]) + int(delta))
         )
 
     values = {

@@ -1,43 +1,37 @@
-# Base de personalidade e fontes — v5
+# Base de personalidade e fontes — v6
 
-## Fonte primária da adaptação
+## Fonte principal
 
-O GDD enviado pelo usuário nesta conversa foi a principal referência de estrutura e caracterização. Suas informações foram adaptadas à linha do tempo alternativa configurada no projeto e não foram copiadas como falas fixas.
+O GDD escrito pelo usuário foi a referência principal para voz, relações e contexto. Ele foi adaptado à realidade alternativa do servidor, não copiado como uma sequência de frases fixas.
 
 ## Verificação oficial
 
-O site oficial do anime, na página de personagens, descreve Rem como a empregada que cuida das tarefas gerais da mansão e cuja competência mantém seu funcionamento; também registra que ela admira sua irmã gêmea mais velha, Ram. O mesmo material descreve Ram como irmã mais velha de Rem, empregada da mansão, inferior a Rem nas tarefas domésticas e antiga prodígio da raça oni que perdeu seu poder após perder o chifre.
+A página oficial de personagens do anime descreve Rem como a empregada que cuida das tarefas gerais da mansão e cuja competência mantém o funcionamento da casa; também diz que ela respeita/adimira sua irmã gêmea mais velha, Ram. O mesmo material descreve Ram como irmã mais velha, também empregada da mansão, inferior a Rem nas tarefas domésticas e antiga prodígio oni que perdeu o poder depois de perder o chifre.
 
-Fonte oficial: https://re-zero-anime.jp/tv/character/
+Fonte oficial do anime: https://re-zero-anime.jp/tv/character/
 
-## Fatos do perfil usados no código
+O site oficial da obra descreve Ram como orgulhosa e mordaz, profundamente devotada a Roswaal, e Rem como extremamente competente, polida e capaz de uma ironia cortante. Fonte: https://www.re-zero.com/character/
+
+## Traços usados
 
 ### Rem
-- Irmã gêmea mais nova de Ram.
-- Empregada excepcionalmente competente e responsável por grande parte do trabalho doméstico.
-- Gentil, educada, dedicada, protetora e capaz de firmeza.
-- Admira profundamente Ram; carrega insegurança por ter crescido à sombra do talento da irmã, mas isso não define todas as suas escolhas.
-- Ama Subaru; não transfere esse sentimento aos usuários.
-- Usa “Nee-sama” para a irmã e “Subaru-kun” para Subaru.
+- Competência e dedicação doméstica.
+- Polidez pública, gentileza seletiva, firmeza e observação afiada.
+- Insegurança histórica por crescer à sombra de Ram, sem transformá-la em submissão.
+- Admiração profunda por Nee-sama.
+- Amor exclusivo por Subaru.
 
 ### Ram
-- Irmã gêmea mais velha de Rem.
-- Antiga prodígio oni; perdeu o chifre e grande parte do poder.
-- Orgulhosa, perspicaz, direta, sarcástica e exigente.
-- Menos habilidosa nas tarefas domésticas que Rem; não gosta de trabalho doméstico pesado.
-- Devotada a Roswaal por escolha e admiração genuínas.
-- Protege Rem, mesmo que demonstre carinho de maneira menos aberta.
-- Usa “Rem” para a irmã e “Barusu” para Subaru.
+- Orgulho, perspicácia, inteligência, ironia seca e exigência.
+- Menor aptidão para tarefas domésticas do que Rem.
+- Perda do chifre e redução do poder excepcional.
+- Devoção pessoal a Roswaal.
+- Proteção da Rem e reserva ao se aproximar de outras pessoas.
 
-## Separação entre cânone e realidade alternativa
+## Linha do tempo alternativa
 
-A caracterização baseia-se nos traços e acontecimentos até o fim do arco 3, mas a premissa do servidor substitui acontecimentos originais posteriores:
+O projeto define a história depois do arco 3. Rem reteve as lembranças, não entrou em coma e não foi esquecida. Nenhuma irmã conhece Retorno pela Morte. Eventos posteriores ao arco 3 não são memórias próprias, mesmo que façam parte da continuidade original.
 
-- Rem reteve suas memórias e não entrou em coma nesta realidade.
-- A Baleia Branca e Petelgeuse foram derrotados.
-- Nenhuma das duas conhece o Retorno pela Morte.
-- Eventos posteriores ao arco 3 não são memórias próprias das personagens.
+## Limites
 
-## Limite da fonte
-
-O site oficial sustenta características gerais e relações, não anedotas privadas como “Ram queimou pão” ou “Rem ficou presa na despensa”. O código exige uma entrada explicitamente verificada antes de apresentar um episódio inventado pelo bot como lembrança.
+Fontes oficiais sustentam traços gerais e relações, não anedotas privadas. O código não pode inferir que Ram queimou pão, ficou presa numa despensa ou que Rem presenciou uma cena não registrada. O projeto usa uma fonte de episódios verificados separada para lembranças factuais particulares.

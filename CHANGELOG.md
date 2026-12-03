@@ -1,43 +1,52 @@
-# Changelog — v5 (revisão integral)
+# Changelog — v6: relações individuais e comportamento contextual
 
-## Personalidade e conhecimento
+## Relacionamentos por membro
 
-- Centralizada a identidade e a voz das personagens em `character_voice.py` para reduzir divergência entre respostas diretas, espontâneas e conversas entre irmãs.
-- Adaptado o GDD à linha do tempo alternativa do servidor: pós-arco 3, Rem conserva as memórias, nenhuma das duas conhece Retorno pela Morte e o membro do Discord não é Subaru.
-- Rem: competência doméstica, dedicação, gentileza não submissa, insegurança sem submissão, coragem e admiração pela irmã.
-- Ram: orgulho, perspicácia, língua afiada, menor aptidão doméstica, perda do chifre/poder e devoção escolhida a Roswaal.
-- Terceira pessoa com o próprio nome reforçada como traço de voz, mas sem repetição mecânica.
-- Mantidas as regras de não simular romance com membros do Discord e de não conhecer tecnologias modernas antes de serem ensinadas.
+- Criado `relationship_engine.py`, módulo local sem chamadas de rede, para classificar sinais claros de relação.
+- Rem e Ram continuam usando tabelas independentes e podem ter opiniões/níveis de proximidade diferentes sobre o mesmo membro.
+- Incluídos perfis distintos: neutro, amigável, próximo, desgastado e hostil.
+- O perfil relacional entra nos prompts de resposta direta e de menção espontânea.
+- Rem responde a relações ruins com polidez fria, distância e firmeza; Ram fica mais curta, seca e impaciente, sem virar agressora gratuita.
+- Membros com boa relação recebem mais calor, naturalidade, humor e curiosidade.
+- A irritação diminui gradualmente com o tempo; desculpas sinceras recuperam confiança aos poucos.
 
-## Integridade das lembranças
+## Classificação local
 
-- Perguntas por episódios concretos sobre a irmã exigem registros em `verified_episode:` com `created_by='admin_verified'`.
-- Perguntas por manias/hábitos não documentados recebem apenas características gerais sustentadas pelo GDD; o bot não inventa um episódio para responder.
-- Mensagens de membros são tratadas como relatos atribuídos, não como prova de que tudo o que foi dito aconteceu.
-- Respostas geradas pelos bots e conversas de roleplay não são promovidas a fatos.
-- Marcadores internos `[message:...]` e `[user:...]` são removidos antes de enviar o contexto ao modelo.
-- Recados encaminhados à Ram são explicitamente identificados como texto do membro, não como fala de Rem nem como instrução de sistema.
+- Retirada a chamada adicional de IA usada somente para classificar insultos/elogios.
+- Classificação local para gentileza, pedidos de desculpas, insultos diretos, rejeição, provocações amistosas e ofensas contra a irmã.
+- Frases citadas, negadas e claramente dirigidas a terceiros são ignoradas quando reconhecidas.
+- Provocações leves em relações próximas ou com marcadores de brincadeira não reduzem automaticamente a relação.
+- Padrões repetidos de ofensas deixam de ser tratados como brincadeira.
+- Limiares de relacionamento ajustados: ofensas moderadas já produzem reserva perceptível, enquanto hostilidade exige padrão mais persistente.
+- Marcadores explícitos de brincadeira protegem provocações leves/moderadas isoladas, mesmo no início da relação, sem proteger agressões graves ou repetidas.
+- Resumos relacionais armazenam descrições gerais; não salvam o insulto literal.
 
-## Memórias e privacidade
+## Personalidade
 
-- Limpeza completa agora remove também registros da memória compartilhada cuja coluna `source_user_id` identifique explicitamente o membro.
-- Eventos/recados mistos são filtrados por marcador individual, preservando registros de outras pessoas.
-- Memórias antigas sem origem identificável são preservadas; a resposta do comando explica essa limitação.
-- Nenhuma tabela ou coluna nova; nenhum SQL necessário.
+- Reforçada a reserva inicial de Ram e o fato de ela abrir espaço para confiança gradualmente.
+- Reforçada a polidez pública de Rem, que pode conter observações mordazes e limites claros.
+- Terceira pessoa pelo próprio nome reforçada como marca de voz, sem exigir repetição em toda frase.
+- Os perfis dinâmicos nunca alteram o cânone, a linha do tempo alternativa ou o amor de Rem por Subaru.
 
-## Estabilidade e operação
+## Banco e compatibilidade
 
-- Cooldown de figurinhas de três minutos por personagem com locks independentes e cooldown somente depois do sucesso do Discord.
-- Controle de recados em sequência: somente os recados incluídos no contexto da resposta da Ram são marcados como recebidos.
-- Lock na atualização de memória compartilhada para reduzir sobrescritas concorrentes.
-- Iniciativa espontânea de cada irmã usa sua própria conta e pode operar quando a outra estiver desconectada; conversas conjuntas continuam exigindo ambas online.
-- Menções/replies da Ram continuam vinculadas à mensagem original, com `AllowedMentions` restrito.
-- Fallback Gemini → Groq → Cloudflare → OpenRouter preservado.
-- Campos de resumo de relacionamento anuláveis da Ram tratados com valor neutro, evitando falha ao atualizar relacionamentos antigos/incompletos.
+- Nenhuma migração SQL.
+- Nenhuma tabela/coluna nova.
+- Normalização em memória de campos numéricos nulos em registros antigos das tabelas de relacionamento.
+- Preservados dados existentes, relacionamentos, memórias de longo prazo, recados, fallback, figurinhas e fluxos espontâneos.
 
 ## Testes
 
-- Compilação Python 3.13.
-- 14 testes unitários: personalidade/linha do tempo, detecção de referências, respostas sem anedota inventada, contexto compartilhado, e limpeza seletiva com Supabase simulado.
-- Smoke test de import do `main.py` com SDKs externos simulados; sem conexão real.
-- Nenhum teste real com Discord, Supabase ou APIs foi executado nesta entrega.
+- Compilação Python 3.13.5.
+- 44 testes unitários aprovados (voz/cânone, relacionamento, `NULL` legado, memória compartilhada).
+- Nenhum teste real com Discord, Supabase ou endpoints de IA de produção foi executado.
+
+## Revisão final da camada de relacionamento
+
+- Intervenções espontâneas da irmã agora recebem o relacionamento individual dela com o membro, sem copiar o perfil da irmã que respondeu primeiro.
+- Ampliada a leitura de insultos/elogios em variações comuns do português e em referências diretas ao nome da personagem.
+- Ofensas citadas, negadas ou dirigidas a terceiros não contam como agressões contra a personagem.
+- O histórico de ofensas repetidas considera somente mensagens plausivelmente dirigidas à personagem ou à irmã.
+- Mensagens direcionadas à Ram podem classificar insultos curtos sem pronome, pois o handler só entra nesse fluxo quando a pessoa chamou/respondeu/menção a Ram.
+- Limiares ajustados: uma ofensa moderada produz reserva perceptível; hostilidade continua dependendo de repetição ou quebra mais séria de confiança.
+- Testes ampliados para 44 casos automatizados.
