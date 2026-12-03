@@ -15,13 +15,14 @@ from google.genai import types
 from openai import OpenAI
 
 import memory
-
+import memory_ram
 
 # =========================
 # CONFIGURAÇÕES
 # =========================
 
 DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
+RAM_DISCORD_TOKEN = os.environ["RAM_DISCORD_TOKEN"]
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
@@ -94,6 +95,7 @@ intents = discord.Intents.default()
 intents.message_content = True
 
 bot = discord.Client(intents=intents)
+ram_bot = discord.Client(intents=intents)
 
 message_counts = {}
 user_locks = {}
