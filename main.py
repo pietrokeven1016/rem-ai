@@ -116,6 +116,17 @@ RAM_IDLE_SECONDS = 45 * 60
 RAM_SPONTANEOUS_COOLDOWN = 6 * 60 * 60
 RAM_PING_COOLDOWN = 24 * 60 * 60
 
+# Interação entre as irmãs: limites globais para evitar spam e ciclos.
+SISTER_PRIVATE_CHAT_COOLDOWN = 30 * 60
+SISTER_INTERJECTION_COOLDOWN = 18 * 60
+SISTER_PRIVATE_CHAT_CHANCE = 0.18
+SISTER_INTERJECTION_CHANCE = 0.12
+last_sister_private_chat_at = 0.0
+last_sister_interjection_at = 0.0
+sister_event_counter = 0
+sister_event_lock = asyncio.Lock()
+sister_interaction_lock = asyncio.Lock()
+
 
 # =========================
 # PERSONALIDADE DA REM
@@ -1104,7 +1115,7 @@ def generate_response(user_id):
                 for item in shared_sisters
             )
             system_prompt += (
-                "\\n\\nLEMBRANÇAS COMPARTILHADAS ENTRE REM E RAM"
+                "\\n\\nLEMBRANÇAS E CONVERSAS PRIVADAS COMPARTILHADAS ENTRE REM E RAM"
                 "\\nUse somente quando forem relevantes; não trate isso como "
                 "conhecimento que Rem sempre possuiu.\\n" + shared_text
             )
@@ -1577,6 +1588,167 @@ async def is_reply_to_another_user(message):
     return referenced_author.id != bot.user.id
 
 
+# ==========================================================
+# SISTEMA DE CONVIVÊNCIA ENTRE REM E RAM
+# ==========================================================
+
+
+def _shared_memory_text(key):
+    try:
+        rows = memory_ram.get_shared_sisters_memory(limit=80)
+        for row in rows:
+            if row.get("memory_key") == key:
+                return row.get("memory_value", "") or ""
+    except Exception as error:
+        print("Erro ao consultar memória compartilhada:", str(error)[:250])
+    return ""
+
+
+def record_shared_server_event(author_name, content, response=None, event_id=None, created_by="rem"):
+    """Mantém um resumo curto dos acontecimentos recentes vistos no canal comum."""
+    if not (bot.is_ready() and ram_bot.is_ready()):
+        return
+    try:
+        old = _shared_memory_text("server_recent_events")
+        marker = f"[{event_id}]" if event_id else ""
+        entry = f"{marker} {author_name}: {str(content).strip()[:220]}"
+        if response:
+            entry += f" | {created_by.title()}: {str(response).strip()[:220]}"
+        # Evita duplicar a mesma mensagem quando ambos os bots a observam.
+        if marker and marker in old:
+            if response and entry not in old:
+                old = old.replace(marker, entry, 1)
+        else:
+            old = (old + "\n" + entry).strip()
+        lines = [x for x in old.splitlines() if x.strip()][-8:]
+        memory_ram.save_shared_sisters_memory(
+            "server_recent_events", "\n".join(lines),
+            source_user_id=None, created_by=created_by
+        )
+    except Exception as error:
+        print("Erro ao registrar acontecimento compartilhado:",
+              type(error).__name__, str(error)[:250])
+
+
+def generate_private_sister_conversation():
+    """Cria uma troca interna curta; ela não é publicada no canal."""
+    recent = _shared_memory_text("server_recent_events")
+    if not recent:
+        return ""
+    previous = _shared_memory_text("sisters_private_conversation")
+    system = """Escreva uma conversa PRIVADA e curta entre Rem e Ram, irmãs gêmeas de Re:Zero.
+A conversa não será publicada no Discord; é apenas uma lembrança interna compartilhada.
+Rem é gentil, dedicada, atenciosa e firme quando necessário. Ram é orgulhosa, sarcástica,
+inteligente, observadora e independente. Elas podem discordar sobre pessoas e acontecimentos.
+Não faça Ram concordar automaticamente com Rem. Não invente fatos: use somente os eventos
+recentes fornecidos. Não transforme a conversa em exposição sobre serem bots ou sistemas.
+Português brasileiro. Produza 2 a 4 falas curtas, identificadas como Rem: e Ram:.
+Evite repetir a conversa anterior. Máximo de 500 caracteres."""
+    prompt = (
+        "Acontecimentos recentes presenciados no servidor:\n" + recent
+        + "\n\nConversa privada anterior (evite repetir):\n"
+        + (previous or "Nenhuma ainda.")
+        + "\n\nEscreva uma nova troca privada somente se houver algo interessante; "
+          "caso contrário, responda exatamente: SEM NOVIDADE."
+    )
+    result = call_ai(system, prompt, temperature=0.85, max_output_tokens=180)
+    if not result or result.strip().upper() in ("SEM NOVIDADE", "NENHUMA"):
+        return ""
+    return result.strip()[:700]
+
+
+async def maybe_create_private_sister_conversation():
+    global last_sister_private_chat_at, sister_event_counter
+    async with sister_interaction_lock:
+        now = asyncio.get_running_loop().time()
+        if now - last_sister_private_chat_at < SISTER_PRIVATE_CHAT_COOLDOWN:
+            return
+        if random.random() > SISTER_PRIVATE_CHAT_CHANCE:
+            return
+        last_sister_private_chat_at = now
+    try:
+        private_chat = await asyncio.to_thread(generate_private_sister_conversation)
+        if private_chat:
+            await asyncio.to_thread(
+                memory_ram.save_shared_sisters_memory,
+                "sisters_private_conversation", private_chat, None, "sisters"
+            )
+            print("Rem e Ram tiveram uma conversa privada.")
+    except Exception as error:
+        print("Erro na conversa privada das irmãs:",
+              type(error).__name__, str(error)[:250])
+
+
+def generate_sister_interjection(other_sister, recent_event, private_context):
+    """Gera uma fala opcional da irmã que não respondeu; vazio significa silêncio."""
+    if other_sister == "ram":
+        persona = RAM_PERSONALITY
+        name = "Ram"
+        other_name = "Rem"
+    else:
+        persona = PERSONALITY
+        name = "Rem"
+        other_name = "Ram"
+    system = persona + f"""
+
+Você está acompanhando uma conversa em que {other_name} acabou de responder.
+Você pode entrar ocasionalmente se tiver algo realmente relevante: uma observação,
+uma discordância natural ou uma informação complementar. Não interrompa por educação,
+por ciúme ou apenas para repetir o que {other_name} disse. Você tem opinião própria.
+Se não houver contribuição útil, responda somente SILÊNCIO. Nunca provoque uma sequência
+de chamadas entre as irmãs. Seja breve, natural e em português brasileiro."""
+    prompt = (
+        "Acontecimento atual:\n" + recent_event[:700]
+        + "\n\nConversa privada recente entre as irmãs:\n"
+        + (private_context or "Nenhuma.")
+        + f"\n\nSe {name} tiver algo relevante a acrescentar, escreva somente essa fala. "
+          "Caso contrário, responda exatamente SILÊNCIO."
+    )
+    answer = call_ai(system, prompt, temperature=0.82, max_output_tokens=110)
+    if not answer or answer.strip().upper().strip(" .!\n") in ("SILÊNCIO", "SEM NOVIDADE"):
+        return ""
+    return answer.strip()[:650]
+
+
+async def maybe_sister_interjection(responding_sister, channel, user_message, main_answer):
+    """A irmã que não respondeu pode fazer uma única intervenção limitada."""
+    global last_sister_interjection_at
+    async with sister_interaction_lock:
+        now = asyncio.get_running_loop().time()
+        if now - last_sister_interjection_at < SISTER_INTERJECTION_COOLDOWN:
+            return
+        if random.random() > SISTER_INTERJECTION_CHANCE:
+            return
+        last_sister_interjection_at = now
+
+    other_sister = "ram" if responding_sister == "rem" else "rem"
+    private_context = _shared_memory_text("sisters_private_conversation")
+    event = (
+        f"Pessoa: {getattr(user_message.author, 'display_name', 'Pessoa')}: "
+        f"{user_message.content[:350]}\n"
+        f"{responding_sister.title()}: {main_answer[:350]}"
+    )
+    try:
+        extra = await asyncio.to_thread(
+            generate_sister_interjection, other_sister, event, private_context
+        )
+        if not extra:
+            return
+        # Não marcar a outra irmã e não responder à própria mensagem: só uma intervenção.
+        await channel.send(
+            extra[:900],
+            allowed_mentions=discord.AllowedMentions.none()
+        )
+        await asyncio.to_thread(
+            record_shared_server_event,
+            other_sister.title(), extra, None, None, other_sister
+        )
+        print(f"{other_sister.title()} fez uma intervenção pontual.")
+    except Exception as error:
+        print("Erro na intervenção entre irmãs:",
+              type(error).__name__, str(error)[:250])
+
+
 # =========================
 # EVENTOS DO DISCORD
 # =========================
@@ -1626,8 +1798,11 @@ async def on_message(message):
         if await handle_memory_command(message, user_id):
             return
 
-        # Comandos exclusivos da Ram não devem gerar uma resposta da Rem.
+        # Comandos e menções exclusivas da Ram não devem gerar resposta da Rem.
         if message.content.strip().lower().startswith("!ram_"):
+            return
+        if (ram_bot.user and ram_bot.user in message.mentions
+                and (not bot.user or bot.user not in message.mentions)):
             return
 
         # Rem não interrompe respostas direcionadas a outros usuários.
@@ -1679,6 +1854,14 @@ async def on_message(message):
                     everyone=False,
                 ),
             )
+
+            await asyncio.to_thread(
+                record_shared_server_event,
+                message.author.display_name, message.content, answer,
+                str(message.id), "rem"
+            )
+            await maybe_create_private_sister_conversation()
+            await maybe_sister_interjection("rem", message.channel, message, answer)
 
             message_counts[user_id] = message_counts.get(user_id, 0) + 1
 
@@ -1867,7 +2050,7 @@ def generate_ram_response(user_id):
     try:
         shared = memory_ram.get_shared_sisters_memory(limit=30)
         if shared:
-            system_prompt += "\n\nLEMBRANÇAS COMPARTILHADAS ENTRE AS IRMÃS:\n" + "\n".join(
+            system_prompt += "\n\nLEMBRANÇAS E CONVERSAS PRIVADAS COMPARTILHADAS ENTRE AS IRMÃS:\n" + "\n".join(
                 f"- {x.get('memory_key', '')}: {x.get('memory_value', '')}" for x in shared
             )
     except Exception as error:
@@ -2159,6 +2342,14 @@ async def on_message(message):
                 answer[:1900], mention_author=False,
                 allowed_mentions=discord.AllowedMentions.none()
             )
+
+            await asyncio.to_thread(
+                record_shared_server_event,
+                message.author.display_name, message.content, answer,
+                str(message.id), "ram"
+            )
+            await maybe_create_private_sister_conversation()
+            await maybe_sister_interjection("ram", message.channel, message, answer)
 
             ram_message_counts[user_id] = ram_message_counts.get(user_id, 0) + 1
             if ram_message_counts[user_id] >= MEMORY_UPDATE_INTERVAL:
