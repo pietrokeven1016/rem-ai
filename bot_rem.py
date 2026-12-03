@@ -4,10 +4,27 @@ import discord
 
 
 async def handle_rem_message(message, ctx):
-    if message.author.bot or not isinstance(message.channel, discord.TextChannel):
+    if message.author.bot:
+        print("[MENSAGEM IGNORADA] Rem: mensagem enviada por bot/webhook.")
         return
-    if message.channel.name != ctx["CHANNEL_NAME"] or not message.content.strip():
+    if not isinstance(message.channel, discord.TextChannel):
+        print("[MENSAGEM IGNORADA] Rem: tipo de canal não suportado.")
         return
+    if message.channel.name != ctx["CHANNEL_NAME"]:
+        print(f"[MENSAGEM IGNORADA] Rem: canal {message.channel.name!r} diferente do configurado.")
+        return
+    if not message.content.strip():
+        print(
+            "[MENSAGEM IGNORADA] Rem: conteúdo vazio. "
+            "Se a mensagem continha texto, verifique Message Content Intent "
+            "no Developer Portal da aplicação correspondente."
+        )
+        return
+
+    print(
+        f"[MENSAGEM RECEBIDA] Bot: Rem | Usuário: "
+        f"{message.author.display_name} | Canal: {message.channel.name}"
+    )
 
     user_id = str(message.author.id)
     ctx["last_activity_at"] = asyncio.get_running_loop().time()
@@ -22,6 +39,7 @@ async def handle_rem_message(message, ctx):
                 break
     lock = ctx["user_locks"].setdefault(user_id, asyncio.Lock())
     response_sent = False
+    stage = "roteamento"
 
     async with lock:
         if await ctx["handle_admin_relations_command"](message, ctx["memory"], ctx["memory_ram"]):
@@ -48,6 +66,8 @@ async def handle_rem_message(message, ctx):
             return
 
         try:
+            print("[ROTEAMENTO] Mensagem destinada à Rem.")
+            stage = "Supabase/memória: salvar mensagem e relacionamento"
             await asyncio.to_thread(ctx["memory"].save_message, user_id, "user", message.content)
             await asyncio.to_thread(ctx["memory"].register_interaction, user_id, message.author.display_name)
             await asyncio.to_thread(ctx["update_relationship_from_message"], user_id, message.content,
@@ -70,7 +90,10 @@ async def handle_rem_message(message, ctx):
                 {"id": str(member.id), "name": str(member.display_name)}
                 for member in message.mentions if not getattr(member, "bot", False)
             ]
+            print("[MEMÓRIA] Rem: histórico e dados do usuário registrados; preparando contexto.")
+            stage = "provedores de IA: geração da resposta"
             async with message.channel.typing():
+                print("[IA] Rem: enviando contexto aos provedores.")
                 answer, use_sticker, promise_ids, note_from_ram = await asyncio.to_thread(
                     ctx["generate_response"], user_id, message.author.display_name, social_targets
                 )
@@ -82,11 +105,15 @@ async def handle_rem_message(message, ctx):
                 note_from_ram = ""
                 promise_ids = []
 
+            print("[DISCORD] Rem: enviando resposta ao canal.")
+            stage = "Discord: envio da resposta"
             await message.reply(
                 answer[:1900], mention_author=True,
                 allowed_mentions=discord.AllowedMentions(users=False, roles=False, everyone=False, replied_user=True),
             )
             response_sent = True
+            print("[SUCESSO] Rem respondeu ao usuário.")
+            stage = "pós-resposta: sticker e persistência do histórico"
             await ctx["send_character_sticker"](message, "rem", use_sticker)
             await asyncio.to_thread(ctx["memory"].save_message, user_id, "assistant", answer)
             if note_from_ram:
@@ -108,7 +135,10 @@ async def handle_rem_message(message, ctx):
                     print("Erro ao atualizar memória da Rem:", type(error).__name__, str(error)[:250])
                     ctx["message_counts"][user_id] = max(0, ctx["MEMORY_UPDATE_INTERVAL"] - 1)
         except Exception as error:
-            print("Erro no evento de mensagem da Rem:", type(error).__name__, str(error)[:450])
+            print(
+                f"[ERRO] Rem: etapa={stage} | "
+                f"{type(error).__name__}: {str(error)[:450]}"
+            )
             if not response_sent:
                 try:
                     await message.reply("Perdão... Rem teve um pequeno problema. Poderia tentar novamente?",

@@ -4,10 +4,27 @@ import discord
 
 
 async def handle_ram_message(message, ctx):
-    if message.author.bot or not isinstance(message.channel, discord.TextChannel):
+    if message.author.bot:
+        print("[MENSAGEM IGNORADA] Ram: mensagem enviada por bot/webhook.")
         return
-    if message.channel.name != ctx["CHANNEL_NAME"] or not message.content.strip():
+    if not isinstance(message.channel, discord.TextChannel):
+        print("[MENSAGEM IGNORADA] Ram: tipo de canal não suportado.")
         return
+    if message.channel.name != ctx["CHANNEL_NAME"]:
+        print(f"[MENSAGEM IGNORADA] Ram: canal {message.channel.name!r} diferente do configurado.")
+        return
+    if not message.content.strip():
+        print(
+            "[MENSAGEM IGNORADA] Ram: conteúdo vazio. "
+            "Se a mensagem continha texto, verifique Message Content Intent "
+            "no Developer Portal da aplicação correspondente."
+        )
+        return
+
+    print(
+        f"[MENSAGEM RECEBIDA] Bot: Ram | Usuário: "
+        f"{message.author.display_name} | Canal: {message.channel.name}"
+    )
 
     user_id = str(message.author.id)
     mentioned = bool(ctx["ram_bot"].user and ctx["ram_bot"].user in message.mentions)
@@ -15,6 +32,7 @@ async def handle_ram_message(message, ctx):
     is_ram_command = message.content.strip().lower().startswith("!ram_")
     called_by_name = ctx["is_calling_ram_by_name"](message.content)
     if not mentioned and not replied and not is_ram_command and not called_by_name:
+        print("[MENSAGEM IGNORADA] Ram: não houve menção, resposta, comando ou chamada pelo nome.")
         return
     if called_by_name:
         print(f"[ROTEAMENTO] Ram reconheceu chamada pelo nome de {message.author.display_name}: {message.content[:100]!r}.")
@@ -35,6 +53,7 @@ async def handle_ram_message(message, ctx):
                 break
     lock = ctx["ram_user_locks"].setdefault(user_id, asyncio.Lock())
     response_sent = False
+    stage = "roteamento"
 
     async with lock:
         if await ctx["handle_my_promises_command"](message, "ram", ctx["promises"]):
@@ -48,6 +67,8 @@ async def handle_ram_message(message, ctx):
             return
 
         try:
+            print("[ROTEAMENTO] Mensagem destinada à Ram.")
+            stage = "Supabase/memória: salvar mensagem e relacionamento"
             await asyncio.to_thread(ctx["memory_ram"].save_message, user_id, "user", message.content)
             await asyncio.to_thread(ctx["memory_ram"].register_interaction, user_id, message.author.display_name)
             await asyncio.to_thread(ctx["update_ram_relationship_from_message"], user_id, message.content)
@@ -67,7 +88,10 @@ async def handle_ram_message(message, ctx):
                 {"id": str(member.id), "name": str(member.display_name)}
                 for member in message.mentions if not getattr(member, "bot", False)
             ]
+            print("[MEMÓRIA] Ram: histórico e dados do usuário registrados; preparando contexto.")
+            stage = "provedores de IA: geração da resposta"
             async with message.channel.typing():
+                print("[IA] Ram: enviando contexto aos provedores.")
                 answer, use_sticker, ram_note_included, promise_ids = await asyncio.to_thread(
                     ctx["generate_ram_response"], user_id, message.author.display_name,
                     social_targets,
@@ -79,11 +103,15 @@ async def handle_ram_message(message, ctx):
                 ram_note_included = False
                 promise_ids = []
 
+            print("[DISCORD] Ram: enviando resposta ao canal.")
+            stage = "Discord: envio da resposta"
             await message.reply(
                 answer[:1900], mention_author=True,
                 allowed_mentions=discord.AllowedMentions(users=False, roles=False, everyone=False, replied_user=True),
             )
             response_sent = True
+            print("[SUCESSO] Ram respondeu ao usuário.")
+            stage = "pós-resposta: sticker e persistência do histórico"
             await ctx["send_character_sticker"](message, "ram", use_sticker)
             await asyncio.to_thread(ctx["memory_ram"].save_message, user_id, "assistant", answer)
             if ram_note_included:
@@ -105,7 +133,10 @@ async def handle_ram_message(message, ctx):
                     print("Erro ao atualizar memória da Ram:", type(error).__name__, str(error)[:250])
                     ctx["ram_message_counts"][user_id] = max(0, ctx["MEMORY_UPDATE_INTERVAL"] - 1)
         except Exception as error:
-            print("Erro no evento de mensagem da Ram:", type(error).__name__, str(error)[:450])
+            print(
+                f"[ERRO] Ram: etapa={stage} | "
+                f"{type(error).__name__}: {str(error)[:450]}"
+            )
             if not response_sent:
                 try:
                     await message.reply("Ram teve um contratempo. Tente novamente daqui a pouco.",

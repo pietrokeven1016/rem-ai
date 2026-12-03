@@ -112,14 +112,25 @@ def provider_cooldown_seconds(error):
     return 3 * 60
 
 
+def _safe_error_text(error):
+    """Remove credenciais conhecidas antes de registrar erros externos."""
+    message = str(error)
+    for secret in (
+        GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY,
+        CLOUDFLARE_API_TOKEN,
+    ):
+        if secret:
+            message = message.replace(secret, "[REDACTED]")
+    return message[:350]
+
+
 def mark_provider_failure(name, error):
     provider_cooldowns[name] = (
         time.monotonic() + provider_cooldown_seconds(error)
     )
     print(
-        f"{name} indisponível temporariamente:",
-        type(error).__name__,
-        str(error)[:350]
+        f"[IA] Provedor {name} indisponível temporariamente: "
+        f"{type(error).__name__}: {_safe_error_text(error)}"
     )
 
 
@@ -347,10 +358,11 @@ def call_ai(
                 continue
 
             if not provider_is_ready(name):
-                print(f"{name} ainda está em período de espera.")
+                print(f"[IA] {name} ignorado: em período temporário de espera.")
                 continue
 
             try:
+                print(f"[IA] Tentando provedor {name}.")
                 answer = function(
                     system_prompt,
                     user_prompt,
@@ -360,7 +372,7 @@ def call_ai(
                 )
 
                 if answer:
-                    print(f"Resposta gerada por {name}.")
+                    print(f"[IA] Resposta recebida do provedor {name}.")
                     provider_cooldowns[name] = 0.0
                     return answer
 
@@ -369,7 +381,7 @@ def call_ai(
             except Exception as error:
                 mark_provider_failure(name, error)
 
-    print("Todos os provedores configurados falharam ou estão em espera.")
+    print("[IA] Todos os provedores configurados falharam ou estão em espera.")
     return ""
 
 

@@ -66,11 +66,17 @@ MEMORY_UPDATE_INTERVAL = 6
 
 CLEAR_CONFIRMATION_SECONDS = 120
 
-intents = discord.Intents.default()
-intents.message_content = True
+def build_discord_intents():
+    """Intents explícitos para leitura de mensagens em servidores."""
+    configured_intents = discord.Intents.default()
+    configured_intents.guilds = True
+    configured_intents.messages = True
+    configured_intents.message_content = True
+    return configured_intents
 
-bot = discord.Client(intents=intents)
-ram_bot = discord.Client(intents=intents)
+
+bot = discord.Client(intents=build_discord_intents())
+ram_bot = discord.Client(intents=build_discord_intents())
 
 message_counts = {}
 user_locks = {}
@@ -165,14 +171,33 @@ async def daily_diary_loop(character, client):
         await asyncio.sleep(DIARY_CHECK_INTERVAL)
 
 
-def start_background_task(name, coroutine):
-    current = background_tasks.get(name)
-
-    if current is not None and not current.done():
-        coroutine.close()
+def _background_task_finished(name, task):
+    """Consome exceções de tarefas para que falhas não fiquem silenciosas."""
+    if task.cancelled():
+        print(f"[TAREFA] {name}: cancelada.")
         return
+    error = task.exception()
+    if error is not None:
+        print(
+            f"[TAREFA] {name}: falhou com "
+            f"{type(error).__name__}: {str(error)[:350]}"
+        )
 
-    background_tasks[name] = asyncio.create_task(coroutine)
+
+def start_background_task(name, coroutine):
+    """Inicia uma tarefa nomeada uma única vez e fecha coroutines duplicadas."""
+    current = background_tasks.get(name)
+    if current is not None and not current.done():
+        if asyncio.iscoroutine(coroutine):
+            coroutine.close()
+        print(f"[TAREFA] {name}: já está em execução; duplicata descartada.")
+        return current
+
+    task = asyncio.create_task(coroutine, name=name)
+    background_tasks[name] = task
+    task.add_done_callback(lambda finished, task_name=name: _background_task_finished(task_name, finished))
+    print(f"[TAREFA] {name}: iniciada.")
+    return task
 
 
 RAM_SPONTANEOUS_COOLDOWN = 6 * 60 * 60
@@ -571,6 +596,7 @@ def generate_response(user_id, person_name=None, social_targets=None):
     user_memory = memory.get_user_memory(user_id)
     relationship = memory.get_relationship(user_id)
     history = memory.get_history(user_id)
+    print(f"[MEMÓRIA] Rem: contexto carregado para usuário {user_id} (histórico={len(history or [])}).")
     conversation_history, latest_message = split_latest_user_turn(history, max_context_messages=6)
     if not latest_message:
         return "Rem não conseguiu recuperar sua última mensagem. Pode enviá-la novamente?", False, [], ""
@@ -666,8 +692,10 @@ A figurinha pensativa deve ser usada somente em reflexão, dúvida ou ponderaç�
         "se o assunto mudou, deixe o anterior de lado.\n\nMENSAGEM ATUAL DO MEMBRO:\n"
         + latest_message[:1600]
     )
+    print("[IA] Rem: iniciando geração; fallback de provedores habilitado.")
     raw = call_ai(system_prompt, user_prompt, temperature=0.76, max_output_tokens=320,
                   conversation_history=conversation_history)
+    print(f"[IA] Rem: {'resposta recebida' if raw else 'nenhum provedor retornou resposta'}.")
     answer, use_sticker = parse_character_response(raw, person_name, "Rem")
     print(f"[STICKER] Decisão final da Rem: {'SIM' if use_sticker else 'NÃO'}.")
     if not answer:
@@ -1303,6 +1331,12 @@ async def on_ready():
     global spontaneous_task, social_ping_task, last_activity_at
 
     print(f"Rem está online como {bot.user}")
+    print(
+        "[INTENTS] Rem: "
+        f"guilds={bot.intents.guilds}, messages={bot.intents.messages}, "
+        f"message_content={bot.intents.message_content}. "
+        "Confirme Message Content Intent no Developer Portal."
+    )
     print("Memória individual iniciada.")
     print("Linha do tempo: realidade alternativa após o arco 3.")
     print("Provedores configurados:", ", ".join(configured_provider_names))
@@ -1325,7 +1359,16 @@ async def _rem_message_dispatch(message):
     await handle_rem_message(message, globals())
 
 
-bot.event(_rem_message_dispatch)
+@bot.event
+async def on_message(message):
+    print(f"[EVENTO] Rem recebeu on_message (autor_bot={message.author.bot}).")
+    try:
+        await _rem_message_dispatch(message)
+    except Exception as error:
+        print(
+            f"[LISTENER] Exceção não tratada em on_message da Rem: "
+            f"{type(error).__name__}: {str(error)[:350]}"
+        )
 
 
 # =========================
@@ -1409,6 +1452,7 @@ def generate_ram_response(user_id, person_name=None, social_targets=None):
     rel = memory_ram.get_relationship(user_id)
     user_memory = memory_ram.get_user_memory(user_id)
     history = memory_ram.get_history(user_id)
+    print(f"[MEMÓRIA] Ram: contexto carregado para usuário {user_id} (histórico={len(history or [])}).")
     conversation_history, latest_message = split_latest_user_turn(history, max_context_messages=6)
     if not latest_message:
         return "Ram não conseguiu recuperar sua última mensagem. Envie-a novamente.", False, False, []
@@ -1505,8 +1549,10 @@ A figurinha de deboche deve ser usada somente quando a fala realmente contiver i
         "se o assunto mudou, deixe o anterior de lado.\n\nMENSAGEM ATUAL DO MEMBRO:\n"
         + latest_message[:1600]
     )
+    print("[IA] Ram: iniciando geração; fallback de provedores habilitado.")
     raw = call_ai(system_prompt, user_prompt, temperature=0.76, max_output_tokens=300,
                   conversation_history=conversation_history)
+    print(f"[IA] Ram: {'resposta recebida' if raw else 'nenhum provedor retornou resposta'}.")
     answer, use_sticker = parse_character_response(raw, person_name, "Ram")
     print(f"[STICKER] Decisão final da Ram: {'SIM' if use_sticker else 'NÃO'}.")
     if not answer:
@@ -1684,6 +1730,12 @@ Se não houver assunto natural, retorne exatamente SEM_NOVIDADE.
 async def on_ready():
     global social_ping_task, last_activity_at
     print(f"Ram está online como {ram_bot.user}")
+    print(
+        "[INTENTS] Ram: "
+        f"guilds={ram_bot.intents.guilds}, messages={ram_bot.intents.messages}, "
+        f"message_content={ram_bot.intents.message_content}. "
+        "Confirme Message Content Intent no Developer Portal."
+    )
     print("Memória individual da Ram iniciada.")
     print("Participação seletiva: menção ou resposta direta.")
     print("Iniciativa espontânea reservada habilitada.")
@@ -1701,7 +1753,16 @@ async def _ram_message_dispatch(message):
     await handle_ram_message(message, globals())
 
 
-ram_bot.event(_ram_message_dispatch)
+@ram_bot.event
+async def on_message(message):
+    print(f"[EVENTO] Ram recebeu on_message (autor_bot={message.author.bot}).")
+    try:
+        await _ram_message_dispatch(message)
+    except Exception as error:
+        print(
+            f"[LISTENER] Exceção não tratada em on_message da Ram: "
+            f"{type(error).__name__}: {str(error)[:350]}"
+        )
 
 
 # =========================
