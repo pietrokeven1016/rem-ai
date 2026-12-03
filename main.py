@@ -4,6 +4,7 @@ import asyncio
 import threading
 import time
 import random
+import re
 from datetime import datetime, timezone, timedelta
 
 import discord
@@ -114,6 +115,9 @@ ram_spontaneous_task = None
 
 RAM_IDLE_SECONDS = 45 * 60
 RAM_SPONTANEOUS_COOLDOWN = 6 * 60 * 60
+SISTER_IDLE_SECONDS = 8 * 60
+SISTER_IDLE_COOLDOWN = 45 * 60
+last_sister_idle_chat_at = 0.0
 RAM_PING_COOLDOWN = 24 * 60 * 60
 
 # Interação entre as irmãs: limites globais para evitar spam e ciclos.
@@ -1320,111 +1324,167 @@ async def choose_ping_candidate(guild):
     return None
 
 
+
+def generate_idle_sister_opening(messages, shared_events):
+    context = "\n".join(
+        f"{item['author']}: {item['content']}" for item in messages[-10:]
+    )
+    system = PERSONALITY + """
+O canal do servidor está quieto. Você decidiu conversar com sua irmã Ram
+sobre algo recente que realmente aconteceu no servidor. Escreva UMA fala curta
+e natural dirigida à Ram, como uma mensagem normal no canal.
+Use somente o contexto fornecido. Não invente intenções, fatos ou histórias
+sobre membros. Se falar de alguém, diferencie observação de opinião e seja
+respeitosa. Não diga que está monitorando o canal. Não marque usuários.
+Não escreva a fala da Ram. Português brasileiro, 1 a 3 frases.
+"""
+    prompt = (
+        "Mensagens humanas recentes do canal:\n" + context
+        + "\n\nMemória compartilhada dos acontecimentos recentes:\n"
+        + (shared_events or "Nenhum acontecimento relevante registrado.")
+        + "\n\nEscreva somente a fala de Rem para Ram."
+    )
+    return call_ai(system, prompt, temperature=0.88, max_output_tokens=130)
+
+
+def generate_idle_sister_reply(messages, shared_events, rem_opening):
+    context = "\n".join(
+        f"{item['author']}: {item['content']}" for item in messages[-10:]
+    )
+    system = RAM_PERSONALITY + """
+O canal do servidor está quieto e Rem acabou de iniciar uma conversa com você.
+Responda diretamente ao comentário dela. Ram tem personalidade independente:
+pode concordar, discordar, corrigir ou provocar Rem com sarcasmo elegante.
+Não concorde automaticamente. Use somente fatos do contexto; opiniões sobre
+membros devem ser apresentadas como impressões, nunca como certezas.
+Não invente acontecimentos, não marque usuários e não fale como assistente.
+Português brasileiro, 1 a 3 frases. Escreva somente a resposta de Ram.
+"""
+    prompt = (
+        "Mensagens humanas recentes do canal:\n" + context
+        + "\n\nAcontecimentos compartilhados:\n"
+        + (shared_events or "Nenhum acontecimento relevante registrado.")
+        + "\n\nRem acabou de dizer:\n" + rem_opening[:500]
+        + "\n\nResponda como Ram."
+    )
+    return call_ai(system, prompt, temperature=0.9, max_output_tokens=130)
+
+
 async def spontaneous_conversation_loop():
-    global last_activity_at
-    global last_spontaneous_attempt_at
-    global ram_last_activity_at
+    """Coordena uma conversa pública entre as irmãs após um período sem atividade humana."""
+    global last_activity_at, ram_last_activity_at, last_sister_idle_chat_at
 
     await bot.wait_until_ready()
+    await ram_bot.wait_until_ready()
     loop = asyncio.get_running_loop()
 
-    while not bot.is_closed():
-        await asyncio.sleep(60)
+    while not bot.is_closed() and not ram_bot.is_closed():
+        await asyncio.sleep(30)
 
         if last_activity_at is None:
             continue
 
         now = loop.time()
-
-        if now - last_activity_at < IDLE_SECONDS:
+        if now - last_activity_at < SISTER_IDLE_SECONDS:
             continue
-
-        if last_spontaneous_attempt_at is not None:
-            if now - last_spontaneous_attempt_at < SPONTANEOUS_COOLDOWN:
-                continue
+        if now - last_sister_idle_chat_at < SISTER_IDLE_COOLDOWN:
+            continue
 
         channel = next(
             (
                 c for c in bot.get_all_channels()
-                if isinstance(c, discord.TextChannel)
-                and c.name == CHANNEL_NAME
+                if isinstance(c, discord.TextChannel) and c.name == CHANNEL_NAME
             ),
             None,
         )
+        ram_channel = next(
+            (
+                c for c in ram_bot.get_all_channels()
+                if isinstance(c, discord.TextChannel)
+                and c.name == CHANNEL_NAME
+                and c.guild.id == channel.guild.id
+            ),
+            None,
+        ) if channel else None
 
-        if channel is None:
+        if channel is None or ram_channel is None:
             continue
 
         activity_snapshot = last_activity_at
+        last_sister_idle_chat_at = now
 
         try:
-            recent_messages = []
-
-            async for msg in channel.history(limit=10):
-                if msg.author.bot:
+            messages = []
+            async for msg in channel.history(limit=20):
+                if msg.author.bot or not msg.content.strip():
                     continue
+                messages.append({
+                    "author": msg.author.display_name,
+                    "content": msg.content[:300],
+                })
+            messages.reverse()
 
-                if msg.content.strip():
-                    recent_messages.append({
-                        "author": msg.author.display_name,
-                        "content": msg.content[:350],
-                    })
-
-            recent_messages.reverse()
-
-            if not recent_messages:
-                last_spontaneous_attempt_at = loop.time()
+            if not messages:
                 continue
 
-            last_spontaneous_attempt_at = loop.time()
-
-            selected = await choose_ping_candidate(channel.guild)
-            target_member = selected[0] if selected else None
-            target_relationship = selected[1] if selected else None
-
-            answer = await asyncio.to_thread(
-                generate_spontaneous_response,
-                recent_messages,
-                target_relationship,
+            shared_events = await asyncio.to_thread(
+                _shared_memory_text, "server_recent_events"
             )
+
+            opening = await asyncio.to_thread(
+                generate_idle_sister_opening, messages, shared_events
+            )
+
+            # Se alguém voltou a conversar enquanto a IA gerava, cancelar o ciclo.
+            if last_activity_at != activity_snapshot:
+                continue
+            if loop.time() - last_activity_at < SISTER_IDLE_SECONDS:
+                continue
+            if not opening or not opening.strip():
+                print("Conversa das irmãs adiada: Rem não encontrou assunto natural.")
+                continue
+
+            await channel.send(
+                f"**Rem:** {opening[:850]}",
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+
+            # Pequena pausa para a troca parecer uma conversa, não uma resposta dupla.
+            await asyncio.sleep(3)
 
             if last_activity_at != activity_snapshot:
                 continue
 
-            if loop.time() - last_activity_at < IDLE_SECONDS:
+            reply = await asyncio.to_thread(
+                generate_idle_sister_reply, messages, shared_events, opening
+            )
+
+            if last_activity_at != activity_snapshot:
+                continue
+            if not reply or not reply.strip():
+                print("Ram preferiu não acrescentar nada à conversa.")
                 continue
 
-            if not answer or not answer.strip():
-                print("Rem não iniciou conversa: resposta vazia.")
-                continue
+            await ram_channel.send(
+                f"**Ram:** {reply[:850]}",
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
 
-            if target_member is not None:
-                content = f"{target_member.mention} {answer[:1750]}"
-                allowed = discord.AllowedMentions(
-                    users=[target_member], roles=False, everyone=False
-                )
-            else:
-                content = answer[:1900]
-                allowed = discord.AllowedMentions.none()
-
-            await channel.send(content, allowed_mentions=allowed)
-
-            if target_member is not None:
-                await asyncio.to_thread(
-                    memory.mark_rem_ping_sent, target_member.id
-                )
-                print(f"Rem iniciou conversa mencionando {target_member.display_name}.")
-            else:
-                print("Rem iniciou uma conversa espontaneamente sem menção.")
+            # Guarda o diálogo público para que as duas possam retomá-lo depois.
+            dialogue = f"Rem: {opening[:300]}\nRam: {reply[:300]}"
+            await asyncio.to_thread(
+                memory_ram.save_shared_sisters_memory,
+                "sisters_public_conversation", dialogue, None, "sisters"
+            )
 
             last_activity_at = loop.time()
             ram_last_activity_at = last_activity_at
+            print("Rem e Ram conversaram no canal durante o período de inatividade.")
 
         except Exception as error:
             print(
-                "Erro na conversa espontânea:",
-                type(error).__name__,
-                str(error)[:500],
+                "Erro na conversa espontânea entre as irmãs:",
+                type(error).__name__, str(error)[:400],
             )
 
 
@@ -1762,8 +1822,8 @@ async def on_ready():
     print("Linha do tempo: realidade alternativa após o arco 3.")
     print("Provedores: Gemini, Groq, Cloudflare e OpenRouter.")
     print("Comandos de limpeza e preferências de menções habilitados.")
-    print("Menções espontâneas com cooldown individual de 24 horas habilitadas.")
-    print("Sistema de conversa espontânea iniciado.")
+    print("Chamadas pelo nome e conversas espontâneas entre as irmãs habilitadas.")
+    print("Sistema de conversas espontâneas entre Rem e Ram iniciado.")
 
     if spontaneous_task is None or spontaneous_task.done():
         spontaneous_task = asyncio.create_task(
@@ -1801,8 +1861,9 @@ async def on_message(message):
         # Comandos e menções exclusivas da Ram não devem gerar resposta da Rem.
         if message.content.strip().lower().startswith("!ram_"):
             return
-        if (ram_bot.user and ram_bot.user in message.mentions
-                and (not bot.user or bot.user not in message.mentions)):
+        if (is_calling_ram_by_name(message.content)
+                or (ram_bot.user and ram_bot.user in message.mentions
+                    and (not bot.user or bot.user not in message.mentions))):
             return
 
         # Rem não interrompe respostas direcionadas a outros usuários.
@@ -2071,6 +2132,29 @@ def generate_ram_response(user_id):
     return answer or "Hmph... Até Ram pode ter um contratempo ocasional. Tente novamente daqui a pouco."
 
 
+
+def is_calling_ram_by_name(content):
+    """Reconhece vocativos como 'Ram, você está aí?' sem exigir @menção."""
+    text = (content or "").strip()
+    if not text:
+        return False
+    lowered = text.casefold()
+
+    # Evita confundir a personagem com o componente de computador.
+    if re.search(r"\bmem[oó]ria\s+ram\b", lowered):
+        return False
+
+    # Chamadas diretas no começo: "Ram", "Ei, Ram", "Oi Ram..."
+    if re.match(r"^\s*(?:(?:ei|oi|olá|ola|hey|ô|o)\s*[,!?.-]?\s*)?ram\b", lowered):
+        return True
+
+    # Vocativo no meio da frase: "pode responder, Ram?" / "fala aí, Ram"
+    if re.search(r"[,!]\s*ram\b", lowered):
+        return True
+
+    return False
+
+
 async def is_reply_to_ram(message):
     reference = getattr(message, "reference", None)
     if reference is None:
@@ -2213,69 +2297,9 @@ acontecimentos pessoais. Não inclua menções. Se não houver assunto natural, 
 
 
 async def ram_spontaneous_conversation_loop():
-    global ram_last_activity_at, ram_last_spontaneous_attempt_at
-    await ram_bot.wait_until_ready()
-    loop = asyncio.get_running_loop()
-
-    while not ram_bot.is_closed():
-        await asyncio.sleep(75)
-        if ram_last_activity_at is None:
-            continue
-        now = loop.time()
-        if now - ram_last_activity_at < RAM_IDLE_SECONDS:
-            continue
-        if (ram_last_spontaneous_attempt_at is not None
-                and now - ram_last_spontaneous_attempt_at < RAM_SPONTANEOUS_COOLDOWN):
-            continue
-
-        channel = next(
-            (c for c in ram_bot.get_all_channels()
-             if isinstance(c, discord.TextChannel) and c.name == CHANNEL_NAME),
-            None,
-        )
-        if channel is None:
-            continue
-
-        snapshot = ram_last_activity_at
-        ram_last_spontaneous_attempt_at = loop.time()
-        try:
-            messages = []
-            async for msg in channel.history(limit=10):
-                if not msg.author.bot and msg.content.strip():
-                    messages.append({
-                        "author": msg.author.display_name,
-                        "content": msg.content[:300],
-                    })
-            messages.reverse()
-            if not messages:
-                continue
-
-            member = await choose_ram_ping_candidate(channel.guild)
-            answer = await asyncio.to_thread(generate_ram_spontaneous_response, messages)
-
-            if ram_last_activity_at != snapshot or loop.time() - ram_last_activity_at < RAM_IDLE_SECONDS:
-                continue
-            if not answer or not answer.strip():
-                continue
-
-            if member:
-                await channel.send(
-                    f"{member.mention} {answer[:1700]}",
-                    allowed_mentions=discord.AllowedMentions(
-                        users=[member], roles=False, everyone=False
-                    ),
-                )
-                await asyncio.to_thread(memory_ram.mark_ram_ping_sent, member.id)
-            else:
-                await channel.send(
-                    answer[:1850],
-                    allowed_mentions=discord.AllowedMentions.none(),
-                )
-            ram_last_activity_at = loop.time()
-            print("Ram iniciou uma conversa espontânea.")
-        except Exception as error:
-            print("Erro na conversa espontânea da Ram:",
-                  type(error).__name__, str(error)[:350])
+    # A conversa espontânea das duas irmãs é coordenada por Rem em
+    # spontaneous_conversation_loop para impedir que ambas iniciem em paralelo.
+    return
 
 
 @ram_bot.event
@@ -2285,8 +2309,7 @@ async def on_ready():
     print("Memória individual da Ram iniciada.")
     print("Participação seletiva: menção ou resposta direta.")
     print("Iniciativa espontânea reservada habilitada.")
-    if ram_spontaneous_task is None or ram_spontaneous_task.done():
-        ram_spontaneous_task = asyncio.create_task(ram_spontaneous_conversation_loop())
+    print("Conversas espontâneas com Rem são coordenadas pelo sistema compartilhado.")
 
 
 @ram_bot.event
@@ -2305,9 +2328,10 @@ async def on_message(message):
     mentioned = bool(ram_bot.user and ram_bot.user in message.mentions)
     replied = await is_reply_to_ram(message)
     is_ram_command = message.content.strip().lower().startswith("!ram_")
+    called_by_name = is_calling_ram_by_name(message.content)
 
-    # Comandos próprios funcionam sem menção. Conversas comuns exigem chamada direta.
-    if not mentioned and not replied and not is_ram_command:
+    # Ram responde a menções, respostas diretas ou quando é chamada pelo nome.
+    if not mentioned and not replied and not is_ram_command and not called_by_name:
         return
 
     ram_last_activity_at = asyncio.get_running_loop().time()
