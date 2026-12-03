@@ -806,10 +806,33 @@ def call_groq(system_prompt, user_prompt, temperature, max_output_tokens):
     return extract_groq_text(response)
 
 
+def _extract_chat_payload_text(payload):
+    """Extrai texto de respostas Chat Completions em dicts ou objetos SDK."""
+    if not isinstance(payload, dict):
+        return ""
+
+    choices = payload.get("choices") or []
+    if isinstance(choices, list) and choices:
+        first = choices[0]
+        if isinstance(first, dict):
+            message = first.get("message")
+            if isinstance(message, dict):
+                text = _extract_text_content(message.get("content"))
+                if text:
+                    return text
+            text = _extract_text_content(first.get("text"))
+            if text:
+                return text
+
+    # Workers AI /run historicamente envolvia a resposta em result.response.
+    return _extract_text_content(payload.get("response") or payload.get("generated_text"))
+
+
 def call_cloudflare(system_prompt, user_prompt, temperature, max_output_tokens):
+    """Chama Workers AI pelo endpoint oficial compatível com Chat Completions."""
     url = (
         "https://api.cloudflare.com/client/v4/accounts/"
-        f"{CLOUDFLARE_ACCOUNT_ID}/ai/run/{CLOUDFLARE_MODEL}"
+        f"{CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions"
     )
 
     response = httpx.post(
@@ -819,6 +842,7 @@ def call_cloudflare(system_prompt, user_prompt, temperature, max_output_tokens):
             "Content-Type": "application/json",
         },
         json={
+            "model": CLOUDFLARE_MODEL,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -830,10 +854,9 @@ def call_cloudflare(system_prompt, user_prompt, temperature, max_output_tokens):
     )
 
     if response.is_error:
-        # O corpo ajuda a diferenciar modelo indisponível, credencial e cota,
-        # sem registrar o token de autenticação.
         raise RuntimeError(
-            f"Cloudflare HTTP {response.status_code}: {response.text[:500]}"
+            f"Cloudflare Chat Completions HTTP {response.status_code}: "
+            f"{response.text[:500]}"
         )
 
     try:
@@ -843,25 +866,36 @@ def call_cloudflare(system_prompt, user_prompt, temperature, max_output_tokens):
             f"Cloudflare retornou JSON inválido (HTTP {response.status_code})."
         ) from error
 
-    if not data.get("success", True):
+    if not isinstance(data, dict):
+        raise RuntimeError("Cloudflare retornou JSON em formato inesperado.")
+
+    if data.get("success") is False:
         raise RuntimeError(f"Cloudflare retornou erro: {data.get('errors')}")
 
-    result = data.get("result") or {}
-    answer = result.get("response") or result.get("generated_text")
+    # O endpoint /ai/v1/chat/completions retorna choices na raiz. Mantemos
+    # compatibilidade defensiva com respostas antigas envelopadas em result.
+    answer = _extract_chat_payload_text(data)
+    result = data.get("result")
+    if not answer and isinstance(result, dict):
+        answer = _extract_chat_payload_text(result)
 
-    if not answer and result.get("choices"):
-        try:
-            answer = result["choices"][0]["message"].get("content")
-        except (KeyError, IndexError, AttributeError, TypeError):
-            answer = ""
-
-    answer = _extract_text_content(answer)
     if not answer:
-        result_keys = sorted(result.keys()) if isinstance(result, dict) else []
-        raise RuntimeError(
-            "Cloudflare respondeu sem texto utilizável; "
-            f"modelo={CLOUDFLARE_MODEL}; campos_resultado={result_keys}"
+        nested = result if isinstance(result, dict) else data
+        choices = nested.get("choices") if isinstance(nested, dict) else None
+        first_choice = choices[0] if isinstance(choices, list) and choices else None
+        first_message = (
+            first_choice.get("message")
+            if isinstance(first_choice, dict) else None
         )
+        raise RuntimeError(
+            "Cloudflare Chat Completions retornou sem texto; "
+            f"modelo={CLOUDFLARE_MODEL}; "
+            f"campos_raiz={sorted(data.keys())[:20]}; "
+            f"campos_resultado={sorted(nested.keys())[:20] if isinstance(nested, dict) else []}; "
+            f"campos_escolha={sorted(first_choice.keys()) if isinstance(first_choice, dict) else []}; "
+            f"campos_mensagem={sorted(first_message.keys()) if isinstance(first_message, dict) else []}"
+        )
+
     return answer
 
 
@@ -873,7 +907,11 @@ def call_openrouter(system_prompt, user_prompt, temperature, max_output_tokens):
             {"role": "user", "content": user_prompt},
         ],
         temperature=temperature,
-        max_tokens=max_output_tokens,
+        # O roteador gratuito pode selecionar modelos de raciocínio. Sem
+        # desativar o raciocínio, eles podem consumir todo max_tokens sem
+        # produzir message.content (finish_reason=length).
+        extra_body={"reasoning_effort": "none"},
+        max_tokens=max(512, int(max_output_tokens or 0)),
     )
     answer = extract_openai_text(response)
     if answer:
