@@ -115,3 +115,10 @@ Os comandos abaixo apagam somente o histórico recente entre o usuário que os e
 Esses comandos **não** apagam `user_memory`, `ram_user_memory`, relacionamentos, memórias sociais ou memória compartilhada entre as irmãs. Não exigem SQL nem confirmação adicional. Devem ser enviados no canal configurado em `CHANNEL_NAME`.
 
 Para reiniciar a conversa com as duas personagens, execute os dois comandos separadamente.
+
+
+## Revisão de personalidade e diagnóstico de figurinhas
+
+A versão atual refina a caracterização de Rem e Ram com base nos perfis oficiais e nos acontecimentos até o arco 3. A premissa alternativa do projeto (Rem mantém consciência e memórias) foi preservada. Consulte `REVISAO_PERSONALIDADE.md`.
+
+Os logs `[STICKER]` agora distinguem quando a IA escolheu não enviar, quando o provedor não produziu o JSON exigido e quando o Discord recusou o envio. Consulte `STICKER_DIAGNOSTICO.md`.
