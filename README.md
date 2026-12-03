@@ -96,3 +96,22 @@ Esta atualização não implementa ainda diários privados estruturados, promess
 ### Modelo padrão do Cloudflare
 
 O projeto usa `@cf/meta/llama-3.1-8b-instruct-fast` como padrão. O identificador antigo `@cf/meta/llama-3.1-8b-instruct` foi descontinuado pelo catálogo atual do Workers AI. É possível sobrescrever o modelo pela variável `CLOUDFLARE_MODEL`.
+
+
+### Ajustes de fallback (3 de dezembro de 2026)
+
+- Cloudflare usa `/ai/v1/chat/completions`, endpoint compatível com a API OpenAI documentado pela Cloudflare.
+- OpenRouter recebe `reasoning_effort=none` e um piso de 512 tokens para reduzir respostas vazias causadas por orçamento consumido integralmente em raciocínio.
+- Nenhuma variável de ambiente nova é necessária.
+
+
+## Reset seletivo do histórico de conversa
+
+Os comandos abaixo apagam somente o histórico recente entre o usuário que os executa e a personagem indicada:
+
+- `!rem_resetar_conversa`: apaga as linhas desse usuário em `conversation_history`.
+- `!ram_resetar_conversa`: apaga as linhas desse usuário em `ram_conversation_history`.
+
+Esses comandos **não** apagam `user_memory`, `ram_user_memory`, relacionamentos, memórias sociais ou memória compartilhada entre as irmãs. Não exigem SQL nem confirmação adicional. Devem ser enviados no canal configurado em `CHANNEL_NAME`.
+
+Para reiniciar a conversa com as duas personagens, execute os dois comandos separadamente.

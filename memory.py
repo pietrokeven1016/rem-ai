@@ -55,6 +55,13 @@ def get_history(user_id):
     return [{"role": row["role"], "content": row["content"]} for row in rows]
 
 
+def clear_conversation_history(user_id):
+    """Apaga somente o histórico recente desta personagem para o usuário."""
+    supabase.table("conversation_history").delete().eq(
+        "user_id", str(user_id)
+    ).execute()
+
+
 # =========================
 # MEMÓRIA INDIVIDUAL
 # =========================

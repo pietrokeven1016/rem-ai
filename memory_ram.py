@@ -65,6 +65,13 @@ def get_history(user_id):
     ]
 
 
+def clear_conversation_history(user_id):
+    """Apaga somente o histórico recente desta personagem para o usuário."""
+    supabase.table("ram_conversation_history").delete().eq(
+        "user_id", str(user_id)
+    ).execute()
+
+
 # =========================================
 # MEMÓRIA INDIVIDUAL DA RAM
 # =========================================
