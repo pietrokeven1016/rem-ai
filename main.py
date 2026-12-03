@@ -1,4 +1,4 @@
-main
+
 import os
 import json
 import asyncio
