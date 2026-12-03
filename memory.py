@@ -1,3 +1,4 @@
+
 import os
 from datetime import datetime, timezone
 from supabase import create_client
@@ -12,6 +13,10 @@ MAX_HISTORY = 12
 def _now_iso():
     return datetime.now(timezone.utc).isoformat()
 
+
+# =========================
+# HISTÓRICO DE CONVERSAS
+# =========================
 
 def save_message(user_id, role, content):
     user_id = str(user_id)
@@ -50,6 +55,10 @@ def get_history(user_id):
     return [{"role": row["role"], "content": row["content"]} for row in rows]
 
 
+# =========================
+# MEMÓRIA INDIVIDUAL
+# =========================
+
 def get_user_memory(user_id):
     result = (
         supabase.table("user_memory")
@@ -64,8 +73,6 @@ def get_user_memory(user_id):
 
 
 def save_user_memory(user_id, memory_text):
-    # Atualizar updated_at explicitamente permite contar mensagens novas
-    # mesmo depois de um Restart do processo.
     supabase.table("user_memory").upsert({
         "user_id": str(user_id),
         "memory_text": str(memory_text)[:1500],
@@ -95,42 +102,93 @@ def count_user_messages_since_memory_update(user_id):
     return len(result.data or [])
 
 
+# =========================
+# NOME DE EXIBIÇÃO DO DISCORD
+# =========================
+
+def update_user_display_name(user_id, display_name):
+    """
+    Atualiza o nome de exibição sem alterar o ID
+    nem sobrescrever os dados do relacionamento.
+    """
+    user_id = str(user_id)
+    display_name = str(display_name or "").strip()[:100]
+
+    if not display_name:
+        return
+
+    # Garante que exista um relacionamento para atualizar.
+    get_relationship(user_id)
+
+    supabase.table("user_relationships").update({
+        "display_name": display_name,
+    }).eq("user_id", user_id).execute()
+
+
+# =========================
+# LIMPEZA DE DADOS INDIVIDUAIS
+# =========================
+
 def clear_user_data(user_id):
     user_id = str(user_id)
     for table in ("conversation_history", "user_memory", "user_relationships"):
         supabase.table(table).delete().eq("user_id", user_id).execute()
-    # Remove relatos sociais em que esta pessoa era a fonte ou o alvo.
-    supabase.table("social_memory").delete().eq("source_user_id", user_id).execute()
-    supabase.table("social_memory").delete().eq("subject_user_id", user_id).execute()
 
+    # Remove relatos sociais em que esta pessoa era a fonte ou o alvo.
+    supabase.table("social_memory").delete().eq(
+        "source_user_id", user_id
+    ).execute()
+    supabase.table("social_memory").delete().eq(
+        "subject_user_id", user_id
+    ).execute()
+
+
+# =========================
+# RELACIONAMENTOS
+# =========================
 
 def get_relationship(user_id):
     user_id = str(user_id)
     result = (
         supabase.table("user_relationships")
-        .select("trust_score, affinity_score, irritation_score, relationship_summary, updated_at")
+        .select(
+            "trust_score, affinity_score, irritation_score, "
+            "relationship_summary, updated_at, display_name"
+        )
         .eq("user_id", user_id)
         .limit(1)
         .execute()
     )
+
     if result.data:
         row = result.data[0]
         updated_at = row.get("updated_at")
+
         if updated_at:
             try:
-                stamp = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
-                elapsed_hours = (datetime.now(timezone.utc) - stamp).total_seconds() / 3600
+                stamp = datetime.fromisoformat(
+                    updated_at.replace("Z", "+00:00")
+                )
+                elapsed_hours = (
+                    datetime.now(timezone.utc) - stamp
+                ).total_seconds() / 3600
+
                 decay = int(elapsed_hours // 24)
+
                 if decay > 0:
                     row["irritation_score"] = max(
-                        0, int(row.get("irritation_score", 0)) - decay
+                        0,
+                        int(row.get("irritation_score", 0)) - decay
                     )
+
                     supabase.table("user_relationships").update({
                         "irritation_score": row["irritation_score"],
                         "updated_at": _now_iso(),
                     }).eq("user_id", user_id).execute()
+
             except (ValueError, TypeError):
                 pass
+
         return row
 
     neutral = {
@@ -141,16 +199,30 @@ def get_relationship(user_id):
         "relationship_summary": "",
         "updated_at": _now_iso(),
     }
+
     supabase.table("user_relationships").insert(neutral).execute()
-    return {key: value for key, value in neutral.items() if key != "user_id"}
+
+    return {
+        key: value
+        for key, value in neutral.items()
+        if key != "user_id"
+    }
 
 
-def update_relationship(user_id, trust_delta=0, affinity_delta=0,
-                        irritation_delta=0, summary=None):
+def update_relationship(
+    user_id,
+    trust_delta=0,
+    affinity_delta=0,
+    irritation_delta=0,
+    summary=None
+):
     current = get_relationship(user_id)
 
     def bounded(field, delta):
-        return max(0, min(100, int(current.get(field, 0)) + int(delta)))
+        return max(
+            0,
+            min(100, int(current.get(field, 0)) + int(delta))
+        )
 
     values = {
         "user_id": str(user_id),
@@ -158,18 +230,39 @@ def update_relationship(user_id, trust_delta=0, affinity_delta=0,
         "affinity_score": bounded("affinity_score", affinity_delta),
         "irritation_score": bounded("irritation_score", irritation_delta),
         "relationship_summary": (
-            str(summary)[:700] if summary is not None
+            str(summary)[:700]
+            if summary is not None
             else current.get("relationship_summary", "")
         ),
         "updated_at": _now_iso(),
     }
+
+    # Preserva o nome já salvo durante atualizações emocionais.
+    if current.get("display_name"):
+        values["display_name"] = current["display_name"]
+
     supabase.table("user_relationships").upsert(values).execute()
-    return {key: value for key, value in values.items() if key != "user_id"}
+
+    return {
+        key: value
+        for key, value in values.items()
+        if key != "user_id"
+    }
 
 
-def register_interaction(user_id):
+# =========================
+# REGISTRO DE INTERAÇÕES
+# =========================
+
+def register_interaction(user_id, display_name=None):
     user_id = str(user_id)
+
     get_relationship(user_id)
+
+    # Atualiza o apelido sempre que a pessoa conversa com Rem.
+    if display_name:
+        update_user_display_name(user_id, display_name)
+
     result = (
         supabase.table("user_relationships")
         .select("interaction_count")
@@ -177,19 +270,29 @@ def register_interaction(user_id):
         .limit(1)
         .execute()
     )
-    count = int(result.data[0].get("interaction_count") or 0) if result.data else 0
+
+    count = (
+        int(result.data[0].get("interaction_count") or 0)
+        if result.data else 0
+    )
+
     supabase.table("user_relationships").update({
         "interaction_count": count + 1,
         "last_interaction_at": _now_iso(),
     }).eq("user_id", user_id).execute()
 
 
+# =========================
+# MENÇÕES ESPONTÂNEAS
+# =========================
+
 def get_ping_candidates():
     result = supabase.table("user_relationships").select(
-        "user_id, trust_score, affinity_score, irritation_score, "
-        "relationship_summary, interaction_count, last_interaction_at, "
-        "last_rem_ping_at, rem_ping_opt_out"
+        "user_id, display_name, trust_score, affinity_score, "
+        "irritation_score, relationship_summary, interaction_count, "
+        "last_interaction_at, last_rem_ping_at, rem_ping_opt_out"
     ).execute()
+
     return result.data or []
 
 
@@ -202,6 +305,7 @@ def mark_rem_ping_sent(user_id):
 def set_rem_ping_opt_out(user_id, opted_out):
     user_id = str(user_id)
     get_relationship(user_id)
+
     supabase.table("user_relationships").update({
         "rem_ping_opt_out": bool(opted_out),
     }).eq("user_id", user_id).execute()
@@ -226,8 +330,10 @@ def get_shared_rem_memory(limit=80):
 def save_shared_rem_memory(memory_key, memory_value, source_user_id=None):
     key = str(memory_key).strip()[:100]
     value = str(memory_value).strip()[:700]
+
     if not key or not value:
         return
+
     supabase.table("rem_shared_memory").upsert({
         "memory_key": key,
         "memory_value": value,
@@ -236,8 +342,14 @@ def save_shared_rem_memory(memory_key, memory_value, source_user_id=None):
     }, on_conflict="memory_key").execute()
 
 
-def save_social_claim(subject_user_id, source_user_id, subject_name,
-                      source_name, claim_text, claim_type="relato"):
+def save_social_claim(
+    subject_user_id,
+    source_user_id,
+    subject_name,
+    source_name,
+    claim_text,
+    claim_type="relato"
+):
     """Guarda uma afirmação sobre alguém como relato não verificado."""
     supabase.table("social_memory").insert({
         "subject_user_id": str(subject_user_id),
@@ -254,7 +366,10 @@ def save_social_claim(subject_user_id, source_user_id, subject_name,
 def get_social_memory_about_user(user_id, limit=12):
     result = (
         supabase.table("social_memory")
-        .select("source_user_id, source_name, subject_name, claim_text, claim_type, verification_status, created_at")
+        .select(
+            "source_user_id, source_name, subject_name, claim_text, "
+            "claim_type, verification_status, created_at"
+        )
         .eq("subject_user_id", str(user_id))
         .order("created_at", desc=True)
         .limit(limit)
@@ -266,7 +381,10 @@ def get_social_memory_about_user(user_id, limit=12):
 def get_social_claims_made_by_user(user_id, limit=12):
     result = (
         supabase.table("social_memory")
-        .select("subject_user_id, subject_name, claim_text, claim_type, verification_status, created_at")
+        .select(
+            "subject_user_id, subject_name, claim_text, "
+            "claim_type, verification_status, created_at"
+        )
         .eq("source_user_id", str(user_id))
         .order("created_at", desc=True)
         .limit(limit)
