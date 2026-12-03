@@ -1400,7 +1400,11 @@ async def on_message(message):
                 f"{message.author.display_name}: {message.content}",
             )
 
-            await asyncio.to_thread(memory.register_interaction, user_id)
+            await asyncio.to_thread(
+                memory.register_interaction,
+                user_id,
+                message.author.display_name
+            )
 
             await asyncio.to_thread(
                 update_relationship_from_message,
