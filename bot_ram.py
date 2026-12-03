@@ -1,0 +1,114 @@
+"""Evento de mensagens da conta Ram. Mantém filtros/estado independentes de Rem."""
+import asyncio
+import discord
+
+
+async def handle_ram_message(message, ctx):
+    if message.author.bot or not isinstance(message.channel, discord.TextChannel):
+        return
+    if message.channel.name != ctx["CHANNEL_NAME"] or not message.content.strip():
+        return
+
+    user_id = str(message.author.id)
+    mentioned = bool(ctx["ram_bot"].user and ctx["ram_bot"].user in message.mentions)
+    replied = await ctx["is_reply_to_ram"](message)
+    is_ram_command = message.content.strip().lower().startswith("!ram_")
+    called_by_name = ctx["is_calling_ram_by_name"](message.content)
+    if not mentioned and not replied and not is_ram_command and not called_by_name:
+        return
+    if called_by_name:
+        print(f"[ROTEAMENTO] Ram reconheceu chamada pelo nome de {message.author.display_name}: {message.content[:100]!r}.")
+    elif mentioned:
+        print(f"[ROTEAMENTO] Ram recebeu menção direta de {message.author.display_name}.")
+    elif replied:
+        print(f"[ROTEAMENTO] Ram recebeu resposta direta de {message.author.display_name}.")
+
+    now_loop = asyncio.get_running_loop()
+    ctx["ram_last_activity_at"] = now_loop.time()
+    ctx["last_activity_at"] = ctx["ram_last_activity_at"]
+    if len(ctx["ram_user_locks"]) > 2000:
+        for old_id, old_lock in list(ctx["ram_user_locks"].items()):
+            if old_id != user_id and not old_lock.locked():
+                ctx["ram_user_locks"].pop(old_id, None)
+                ctx["ram_message_counts"].pop(old_id, None)
+            if len(ctx["ram_user_locks"]) <= 1500:
+                break
+    lock = ctx["ram_user_locks"].setdefault(user_id, asyncio.Lock())
+    response_sent = False
+
+    async with lock:
+        if await ctx["handle_my_promises_command"](message, "ram", ctx["promises"]):
+            return
+        if await ctx["handle_ram_memory_command"](message, user_id):
+            return
+        if message.content.strip().lower().startswith((
+            "!limpar_memoria", "!cancelar_limpeza", "!confirmar_limpeza",
+            "!rem_sem_mencoes", "!rem_aceitar_mencoes", "!admin_relacoes",
+        )):
+            return
+
+        try:
+            await asyncio.to_thread(ctx["memory_ram"].save_message, user_id, "user", message.content)
+            await asyncio.to_thread(ctx["memory_ram"].register_interaction, user_id, message.author.display_name)
+            await asyncio.to_thread(ctx["update_ram_relationship_from_message"], user_id, message.content)
+            await asyncio.to_thread(ctx["promises"].resolve_promises_from_reply, "ram", user_id, message.content)
+            await asyncio.to_thread(ctx["promises"].register_promise_from_message, "ram", user_id,
+                                    message.author.display_name, message.content)
+            await asyncio.to_thread(ctx["capture_social_claims"], "ram", user_id,
+                                    message.author.display_name, message.content,
+                                    message.mentions, ctx["memory_ram"])
+            ctx["record_daily_observation"]("ram", message)
+
+            note_for_rem = await asyncio.to_thread(
+                ctx["register_message_for_rem"], message.author.display_name,
+                message.content, str(message.id), user_id,
+            )
+            social_targets = [
+                {"id": str(member.id), "name": str(member.display_name)}
+                for member in message.mentions if not getattr(member, "bot", False)
+            ]
+            async with message.channel.typing():
+                answer, use_sticker, ram_note_included, promise_ids = await asyncio.to_thread(
+                    ctx["generate_ram_response"], user_id, message.author.display_name,
+                    social_targets,
+                )
+            if note_for_rem:
+                answer = (f"Hmph. Ram transmitirá seu recado para Rem: “{note_for_rem}”. "
+                          "Não é necessário fazer tanto alarde por isso.")
+                use_sticker = False
+                ram_note_included = False
+                promise_ids = []
+
+            await message.reply(
+                answer[:1900], mention_author=True,
+                allowed_mentions=discord.AllowedMentions(users=False, roles=False, everyone=False, replied_user=True),
+            )
+            response_sent = True
+            await ctx["send_character_sticker"](message, "ram", use_sticker)
+            await asyncio.to_thread(ctx["memory_ram"].save_message, user_id, "assistant", answer)
+            if ram_note_included:
+                await asyncio.to_thread(ctx["mark_message_received_by_ram"], ram_note_included)
+            if promise_ids:
+                await asyncio.to_thread(ctx["promises"].mark_promises_reminded, promise_ids)
+
+            await asyncio.to_thread(ctx["record_shared_server_event"], message.author.display_name,
+                                    message.content, answer, str(message.id), "ram", user_id)
+            await ctx["maybe_create_private_sister_conversation"]()
+            await ctx["maybe_sister_interjection"]("ram", message.channel, message, answer)
+
+            ctx["ram_message_counts"][user_id] = ctx["ram_message_counts"].get(user_id, 0) + 1
+            if ctx["ram_message_counts"][user_id] >= ctx["MEMORY_UPDATE_INTERVAL"]:
+                try:
+                    updated = await asyncio.to_thread(ctx["update_ram_long_term_memory"], user_id)
+                    ctx["ram_message_counts"][user_id] = 0 if updated else max(0, ctx["MEMORY_UPDATE_INTERVAL"] - 1)
+                except Exception as error:
+                    print("Erro ao atualizar memória da Ram:", type(error).__name__, str(error)[:250])
+                    ctx["ram_message_counts"][user_id] = max(0, ctx["MEMORY_UPDATE_INTERVAL"] - 1)
+        except Exception as error:
+            print("Erro no evento de mensagem da Ram:", type(error).__name__, str(error)[:450])
+            if not response_sent:
+                try:
+                    await message.reply("Ram teve um contratempo. Tente novamente daqui a pouco.",
+                                        mention_author=True, allowed_mentions=discord.AllowedMentions.none())
+                except Exception as reply_error:
+                    print("Erro ao enviar mensagem de erro da Ram:", str(reply_error)[:180])

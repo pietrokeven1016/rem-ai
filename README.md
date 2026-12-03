@@ -1,87 +1,110 @@
-# Rem & Ram AI — v6 (relacionamentos individuais)
+# Rem & Ram AI — v7
 
-Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas no mesmo processo Python.
+Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas no mesmo processo Python. A v7 acrescenta humor/status por horário, memória social atribuída, acompanhamento de promessas, diários privados por personagem e recados bidirecionais.
 
-## Arquivos obrigatórios para a FadeHost/GitHub
+## Arquivos principais
 
-Envie para a raiz do repositório:
+- `main.py` — composição e inicialização dos dois bots.
+- `bot_rem.py` / `bot_ram.py` — handlers separados por conta.
+- `providers.py` — Gemini, Groq, Cloudflare e OpenRouter com fallback.
+- `memory.py` / `memory_ram.py` — fachadas das memórias individuais.
+- `memory_store.py` — implementação comum parametrizada.
+- `character_voice.py` — identidade e personalidade.
+- `relationship_engine.py` — classificação local de relacionamentos.
+- `social_memory.py` — relatos sociais atribuídos.
+- `promises.py` — promessas e follow-ups.
+- `diary.py` — diários privados.
+- `presence_mood.py` — humor e status por horário, sem chamada extra de IA.
+- `stickers.py` — envio nativo de stickers e cooldowns independentes.
+- `spontaneous.py` — conversas, pings e follow-ups agendados.
+- `commands.py` — comandos administrativos e de promessas.
+- `routing.py` — roteamento de chamadas à Ram.
+- `tests/` — testes locais.
 
-- `main.py`
-- `memory.py`
-- `memory_ram.py`
-- `character_voice.py`
-- `relationship_engine.py` **(novo e obrigatório)**
-- `requirements.txt`
+## Variáveis obrigatórias
 
-O diretório `tests/` é recomendado para manter os testes automatizados no GitHub. Os arquivos Markdown são documentação opcional.
+- `DISCORD_TOKEN`
+- `RAM_DISCORD_TOKEN`
+- `SUPABASE_URL`
+- `SUPABASE_SECRET_KEY`
+- Pelo menos um provedor: `GEMINI_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`, ou `OPENROUTER_API_KEY`.
 
-## O que mudou na v6
+## Variáveis opcionais
 
-- Sistema de relacionamento por personagem e por usuário, usando as duas tabelas existentes (`user_relationships` e `ram_user_relationships`).
-- Perfil relacional é incluído nas respostas diretas, menções espontâneas e intervenções da irmã que entra na conversa; cada uma usa sua própria relação com o membro.
-- Avaliação local de sinais claros de gentileza, pedido de desculpas, provocação amistosa, insulto direto e desrespeito à irmã, com reconhecimento de mensagens por menção e variações comuns de português.
-- Mensagens citadas, negadas ou dirigidas a terceiros são ignoradas pelo classificador local quando reconhecíveis.
-- Relações positivas recebem mais calor e familiaridade; relações desgastadas recebem reserva; hostilidade repetida produz respostas mais frias/curtas e limites claros.
-- Pedidos de desculpas melhoram a relação gradualmente, sem apagar o histórico emocional.
-- Rem e Ram nunca compartilham pontuações ou atitudes automaticamente: cada uma usa sua própria tabela.
-- A classificação relacional não faz uma segunda chamada de IA, reduzindo consumo de tokens e dependência de provedores.
-- Tratamento de campos `NULL` antigos nas duas tabelas de relacionamento.
-- Mantidos fallback de quatro provedores, memórias permanentes, histórico, comandos existentes, recados, conversas espontâneas, menção da Ram e figurinhas com cooldown de três minutos.
+- `CHANNEL_NAME` — padrão `sala-da-rem`.
+- `TIMEZONE` — padrão `America/Sao_Paulo`.
+- `DIARY_HOUR` — padrão `23` (hora local para gerar diário).
+- `ADMIN_USER_IDS` — IDs separados por vírgula para autorizar o comando administrativo. Se vazio, exige permissão Administrator no Discord.
+- `GEMINI_MODEL` — padrão `gemini-3.1-flash-lite`.
+- `GROQ_MODEL` — padrão `openai/gpt-oss-20b`.
+- `CLOUDFLARE_MODEL` — padrão `@cf/meta/llama-3.1-8b-instruct-fast`.
+- `OPENROUTER_MODEL` — padrão `openrouter/free`.
 
-## Como o relacionamento muda
+Nunca coloque valores secretos no GitHub.
 
-| Sinal reconhecido | Efeito gradual |
-|---|---|
-| Gentileza/agradecimento | Aumenta um pouco a afinidade e reduz irritação |
-| Pedido de desculpas sincero | Recupera parte da confiança e reduz irritação |
-| Provocação leve em amizade ou com sinais de brincadeira | Não penaliza automaticamente |
-| Ofensa direta | Reduz confiança/afinidade e aumenta irritação conforme a gravidade |
-| Ofensa repetida à irmã | A personagem pode ficar mais protetora e a relação com o membro piora |
+## Supabase — obrigatório antes do deploy v7
 
-Os valores são internos. As personagens não devem mencionar números, níveis ou pontuação.
+Execute `supabase_migration_v7.sql` uma vez no SQL Editor do Supabase **antes de ativar a v7**. A migração é aditiva: cria `character_promises`, `rem_private_diary` e `ram_private_diary`; habilita RLS; concede acesso de backend à `service_role`; e adiciona restrições de intervalo `NOT VALID` à tabela de relacionamento da Ram. Não apaga tabelas nem registros antigos.
 
-## Banco de dados
+`supabase_security_hardening_optional.sql` é opcional. Revoga acesso `anon`/`authenticated` às tabelas privadas antigas e à view de relacionamentos. Não execute sem confirmar que nenhum site/painel seu depende desse acesso.
 
-**Não é necessária migração SQL na v6.** O código usa as tabelas e colunas já existentes:
+## Modelos e fallback
 
-- Rem: `user_relationships`, `conversation_history`, `user_memory`, `social_memory`, `rem_shared_memory`.
-- Ram: `ram_user_relationships`, `ram_conversation_history`, `ram_user_memory`, `ram_social_memory`.
-- Memória compartilhada: `sisters_shared_memory`.
+Ordem: Gemini → Groq → Cloudflare Workers AI → OpenRouter. Cooldowns locais: 15 min para rate limit/quota; 60 min para falha de autenticação; 3 min para outras falhas. Cooldowns reiniciam quando o processo é reiniciado.
 
-Nenhuma tabela ou coluna nova foi criada.
+## Recursos principais
 
-## Variáveis de ambiente
+- Memória e histórico separados por personagem.
+- Relacionamentos individuais por usuário.
+- Memória social com origem e status não verificado.
+- Promessas com lembrete e resolução por assunto.
+- Diário privado diário por personagem.
+- Humor por horário e status dinâmico.
+- Figurinhas nativas, cooldown de 3 minutos por personagem.
+- Menções espontâneas, conversas entre as irmãs e intervenções ocasionais.
+- Recados Rem → Ram e Ram → Rem.
+- `!admin_relacoes` com relatório por DM.
 
-Mantenha as variáveis já configuradas na hospedagem:
+## Comandos
 
-`DISCORD_TOKEN`, `RAM_DISCORD_TOKEN`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `OPENROUTER_API_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`.
+Rem:
+- `!rem_resetar_conversa`
+- `!limpar_memoria` → `!confirmar_limpeza` / `!cancelar_limpeza`
+- `!rem_sem_mencoes` / `!rem_aceitar_mencoes`
+- `!minhas_promessas`
 
-Nunca coloque tokens/chaves no GitHub.
+Ram:
+- `!ram_resetar_conversa`
+- `!ram_limpar_memoria` → `!ram_confirmar_limpeza` / `!ram_cancelar_limpeza`
+- `!ram_sem_mencoes` / `!ram_aceitar_mencoes`
+- `!ram_minhas_promessas`
 
-## Atualização
+Admin:
+- `!admin_relacoes [@membro ou ID]`
 
-1. Faça backup do repositório atual.
-2. Substitua os seis arquivos obrigatórios pelos desta versão.
-3. Confira que `relationship_engine.py` foi enviado para a raiz do repositório ao lado de `main.py`.
-4. Faça commit/push.
-5. Execute o redeploy na FadeHost.
-6. Confira os logs `[RELAÇÃO]`, `[STICKER]`, `[IRMÃS]` e as mensagens de inicialização.
+O reset de conversa remove apenas o histórico curto da personagem com o autor. A limpeza completa remove os dados pessoais e o relacionamento daquele membro com aquela personagem, além de registros atribuídos que possam ser identificados com segurança.
 
-Não use os comandos de limpeza de memória para instalar a v6. Os registros existentes devem ser preservados.
+## Testes
 
-## Testes locais
-
-Com Python 3.13 e as dependências instaladas:
+Com Python 3.13 e dependências instaladas:
 
 ```bash
-python -m py_compile main.py memory.py memory_ram.py character_voice.py relationship_engine.py
+python -m compileall -q .
+python -m pytest -q
 python -m unittest discover -s tests -v
 ```
 
-Os testes não substituem um teste online no Discord, Supabase e APIs reais. A v6 foi verificada estaticamente e com testes locais/simulados, não com as credenciais de produção.
+A revisão local atual registra 66 testes aprovados. Isso não substitui teste com Discord, Supabase e provedores reais.
 
-## Contexto narrativo
+## Documentação complementar
 
-O servidor usa uma realidade alternativa depois do arco 3 de Re:Zero: a Baleia Branca e Petelgeuse foram derrotados, Rem manteve suas memórias e nenhuma das irmãs conhece o Retorno pela Morte. O membro do Discord não é Subaru.
+- `DOCUMENTACAO_COMPLETA_V7.md` — visão técnica extensa de arquitetura, variáveis, modelos, memória, Supabase e funcionalidades.
+- `MIGRACAO_SUPABASE_V7.md` — como executar e entender a migração.
+- `AUDITORIA_COMPLETA_V7.md` — status dos recursos e limitações.
+- `CHANGELOG.md` — resumo das alterações.
+
+## Linha do tempo
+
+Realidade alternativa depois do arco 3 de Re:Zero. Rem manteve suas memórias; nenhuma das irmãs conhece o Retorno pela Morte; o membro do Discord não é Subaru.
 
 Este é um projeto de fã, não oficial.

@@ -1,52 +1,35 @@
-# Changelog — v6: relações individuais e comportamento contextual
+# Changelog — Rem & Ram AI
 
-## Relacionamentos por membro
+## v7 — convivência e continuidade
 
-- Criado `relationship_engine.py`, módulo local sem chamadas de rede, para classificar sinais claros de relação.
-- Rem e Ram continuam usando tabelas independentes e podem ter opiniões/níveis de proximidade diferentes sobre o mesmo membro.
-- Incluídos perfis distintos: neutro, amigável, próximo, desgastado e hostil.
-- O perfil relacional entra nos prompts de resposta direta e de menção espontânea.
-- Rem responde a relações ruins com polidez fria, distância e firmeza; Ram fica mais curta, seca e impaciente, sem virar agressora gratuita.
-- Membros com boa relação recebem mais calor, naturalidade, humor e curiosidade.
-- A irritação diminui gradualmente com o tempo; desculpas sinceras recuperam confiança aos poucos.
+- Adicionado humor por horário/dia por meio de `presence_mood.py`, sem chamada extra de IA.
+- Adicionado status dinâmico independente para Rem e Ram.
+- Ativada a captura/consulta de memória social com atribuição de fonte e status de não verificado.
+- Adicionado rastreamento de promessas por personagem e membro.
+- Adicionados follow-ups determinísticos de promessas e comando de consulta por personagem.
+- Adicionados diários privados separados por personagem, uma entrada diária cada.
+- Adicionados recados bidirecionais Rem → Ram e Ram → Rem.
+- Adicionado comando administrativo `!admin_relacoes`, com entrega de dados por DM.
+- Adicionada variável `CHANNEL_NAME`, padrão `sala-da-rem`.
+- Adicionadas variáveis `TIMEZONE`, `DIARY_HOUR` e `ADMIN_USER_IDS`.
+- Separados handlers de cada conta, provedores, stickers, comandos, espontaneidade e memória comum em módulos próprios.
+- Corrigido roteamento de saudações e vocativos dirigidos à Ram.
+- Melhorada a resolução de promessas para evitar concluir assuntos diferentes por engano.
+- Adicionada migração SQL aditiva para promessas e diários; nenhum dado antigo é apagado.
 
-## Classificação local
+## v6 — relacionamento individual
 
-- Retirada a chamada adicional de IA usada somente para classificar insultos/elogios.
-- Classificação local para gentileza, pedidos de desculpas, insultos diretos, rejeição, provocações amistosas e ofensas contra a irmã.
-- Frases citadas, negadas e claramente dirigidas a terceiros são ignoradas quando reconhecidas.
-- Provocações leves em relações próximas ou com marcadores de brincadeira não reduzem automaticamente a relação.
-- Padrões repetidos de ofensas deixam de ser tratados como brincadeira.
-- Limiares de relacionamento ajustados: ofensas moderadas já produzem reserva perceptível, enquanto hostilidade exige padrão mais persistente.
-- Marcadores explícitos de brincadeira protegem provocações leves/moderadas isoladas, mesmo no início da relação, sem proteger agressões graves ou repetidas.
-- Resumos relacionais armazenam descrições gerais; não salvam o insulto literal.
+- Perfis individuais de Rem e Ram por usuário.
+- Classificação local de gentileza, provocação, insulto e desculpas.
+- Reações diferentes para relações próximas, neutras, desgastadas e hostis.
+- Fallback de quatro provedores preservado.
+- Cooldowns de figurinhas independentes.
 
-## Personalidade
+## v5 e anteriores
 
-- Reforçada a reserva inicial de Ram e o fato de ela abrir espaço para confiança gradualmente.
-- Reforçada a polidez pública de Rem, que pode conter observações mordazes e limites claros.
-- Terceira pessoa pelo próprio nome reforçada como marca de voz, sem exigir repetição em toda frase.
-- Os perfis dinâmicos nunca alteram o cânone, a linha do tempo alternativa ou o amor de Rem por Subaru.
-
-## Banco e compatibilidade
-
-- Nenhuma migração SQL.
-- Nenhuma tabela/coluna nova.
-- Normalização em memória de campos numéricos nulos em registros antigos das tabelas de relacionamento.
-- Preservados dados existentes, relacionamentos, memórias de longo prazo, recados, fallback, figurinhas e fluxos espontâneos.
-
-## Testes
-
-- Compilação Python 3.13.5.
-- 44 testes unitários aprovados (voz/cânone, relacionamento, `NULL` legado, memória compartilhada).
-- Nenhum teste real com Discord, Supabase ou endpoints de IA de produção foi executado.
-
-## Revisão final da camada de relacionamento
-
-- Intervenções espontâneas da irmã agora recebem o relacionamento individual dela com o membro, sem copiar o perfil da irmã que respondeu primeiro.
-- Ampliada a leitura de insultos/elogios em variações comuns do português e em referências diretas ao nome da personagem.
-- Ofensas citadas, negadas ou dirigidas a terceiros não contam como agressões contra a personagem.
-- O histórico de ofensas repetidas considera somente mensagens plausivelmente dirigidas à personagem ou à irmã.
-- Mensagens direcionadas à Ram podem classificar insultos curtos sem pronome, pois o handler só entra nesse fluxo quando a pessoa chamou/respondeu/menção a Ram.
-- Limiares ajustados: uma ofensa moderada produz reserva perceptível; hostilidade continua dependendo de repetição ou quebra mais séria de confiança.
-- Testes ampliados para 44 casos automatizados.
+- Histórico e memórias individuais.
+- Conversas entre irmãs.
+- Sistema de recados.
+- Menções espontâneas.
+- Figurinhas nativas.
+- Organização inicial das personalidades.
