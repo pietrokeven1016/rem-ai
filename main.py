@@ -37,7 +37,7 @@ GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openrouter/free")
 CLOUDFLARE_MODEL = os.getenv(
     "CLOUDFLARE_MODEL",
-    "@cf/meta/llama-3.1-8b-instruct"
+    "@cf/meta/llama-3.1-8b-instruct-fast"
 )
 
 CHANNEL_NAME = "sala-da-rem"
@@ -713,23 +713,36 @@ def extract_groq_text(response):
     return content.strip() if isinstance(content, str) and content.strip() else ""
 
 
-def extract_openai_text(response):
-    try:
-        content = response.choices[0].message.content
-    except (AttributeError, IndexError, TypeError):
-        content = None
-
+def _extract_text_content(content):
+    """Normaliza conteúdo textual em string ou em blocos tipados do SDK."""
     if isinstance(content, str):
         return content.strip()
 
-    if isinstance(content, list):
+    if isinstance(content, (list, tuple)):
         pieces = []
         for item in content:
-            if isinstance(item, dict) and item.get("type") == "text":
-                pieces.append(item.get("text", ""))
-        return "\n".join(pieces).strip()
+            if isinstance(item, dict):
+                item_type = item.get("type")
+                item_text = item.get("text")
+            else:
+                item_type = getattr(item, "type", None)
+                item_text = getattr(item, "text", None)
+
+            if item_type in ("text", "output_text") and isinstance(item_text, str):
+                pieces.append(item_text)
+        return "\n".join(piece for piece in pieces if piece).strip()
 
     return ""
+
+
+def extract_openai_text(response):
+    try:
+        message = response.choices[0].message
+        content = getattr(message, "content", None)
+    except (AttributeError, IndexError, TypeError):
+        return ""
+
+    return _extract_text_content(content)
 
 
 def provider_cooldown_seconds(error):
@@ -816,8 +829,19 @@ def call_cloudflare(system_prompt, user_prompt, temperature, max_output_tokens):
         timeout=35.0,
     )
 
-    response.raise_for_status()
-    data = response.json()
+    if response.is_error:
+        # O corpo ajuda a diferenciar modelo indisponível, credencial e cota,
+        # sem registrar o token de autenticação.
+        raise RuntimeError(
+            f"Cloudflare HTTP {response.status_code}: {response.text[:500]}"
+        )
+
+    try:
+        data = response.json()
+    except ValueError as error:
+        raise RuntimeError(
+            f"Cloudflare retornou JSON inválido (HTTP {response.status_code})."
+        ) from error
 
     if not data.get("success", True):
         raise RuntimeError(f"Cloudflare retornou erro: {data.get('errors')}")
@@ -827,11 +851,18 @@ def call_cloudflare(system_prompt, user_prompt, temperature, max_output_tokens):
 
     if not answer and result.get("choices"):
         try:
-            answer = result["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError):
+            answer = result["choices"][0]["message"].get("content")
+        except (KeyError, IndexError, AttributeError, TypeError):
             answer = ""
 
-    return answer.strip() if isinstance(answer, str) else ""
+    answer = _extract_text_content(answer)
+    if not answer:
+        result_keys = sorted(result.keys()) if isinstance(result, dict) else []
+        raise RuntimeError(
+            "Cloudflare respondeu sem texto utilizável; "
+            f"modelo={CLOUDFLARE_MODEL}; campos_resultado={result_keys}"
+        )
+    return answer
 
 
 def call_openrouter(system_prompt, user_prompt, temperature, max_output_tokens):
@@ -844,7 +875,32 @@ def call_openrouter(system_prompt, user_prompt, temperature, max_output_tokens):
         temperature=temperature,
         max_tokens=max_output_tokens,
     )
-    return extract_openai_text(response)
+    answer = extract_openai_text(response)
+    if answer:
+        return answer
+
+    # Registra metadados de diagnóstico, nunca o conteúdo do prompt ou chaves.
+    choice = None
+    message = None
+    try:
+        choice = response.choices[0]
+        message = choice.message
+    except (AttributeError, IndexError, TypeError):
+        pass
+
+    finish_reason = getattr(choice, "finish_reason", None)
+    content = getattr(message, "content", None) if message is not None else None
+    refusal = getattr(message, "refusal", None) if message is not None else None
+    tool_calls = getattr(message, "tool_calls", None) if message is not None else None
+    response_model = getattr(response, "model", None)
+    content_type = type(content).__name__ if content is not None else "None"
+
+    raise RuntimeError(
+        "OpenRouter retornou resposta sem texto; "
+        f"modelo={response_model or OPENROUTER_MODEL}; "
+        f"finish_reason={finish_reason}; content_type={content_type}; "
+        f"refusal={bool(refusal)}; tool_calls={len(tool_calls or [])}"
+    )
 
 
 def call_ai(

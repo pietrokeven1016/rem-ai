@@ -91,3 +91,8 @@ Procure por mensagens com estes prefixos:
 ## Limitações desta versão
 
 Esta atualização não implementa ainda diários privados estruturados, promessas com vencimento, aniversários, enquetes, reações automáticas, imagens das personagens, comandos administrativos com lista de administradores, nem um painel de inspeção de memórias. Esses recursos exigem definição de permissões/dados e serão adicionados sem misturar memórias individuais.
+
+
+### Modelo padrão do Cloudflare
+
+O projeto usa `@cf/meta/llama-3.1-8b-instruct-fast` como padrão. O identificador antigo `@cf/meta/llama-3.1-8b-instruct` foi descontinuado pelo catálogo atual do Workers AI. É possível sobrescrever o modelo pela variável `CLOUDFLARE_MODEL`.
