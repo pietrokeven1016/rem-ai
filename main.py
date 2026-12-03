@@ -167,8 +167,12 @@ async def daily_diary_loop(character, client):
 
 def start_background_task(name, coroutine):
     current = background_tasks.get(name)
-    if current is None or current.done():
-        background_tasks[name] = asyncio.create_task(coroutine)
+
+    if current is not None and not current.done():
+        coroutine.close()
+        return
+
+    background_tasks[name] = asyncio.create_task(coroutine)
 
 
 RAM_SPONTANEOUS_COOLDOWN = 6 * 60 * 60
