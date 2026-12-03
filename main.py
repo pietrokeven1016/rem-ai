@@ -116,7 +116,7 @@ ram_spontaneous_task = None
 RAM_IDLE_SECONDS = 45 * 60
 RAM_SPONTANEOUS_COOLDOWN = 6 * 60 * 60
 SISTER_IDLE_SECONDS = 8 * 60
-SISTER_IDLE_COOLDOWN = 45 * 60
+SISTER_IDLE_COOLDOWN = 8 * 60
 last_sister_idle_chat_at = 0.0
 RAM_PING_COOLDOWN = 24 * 60 * 60
 
@@ -1385,10 +1385,17 @@ async def spontaneous_conversation_loop():
             continue
 
         now = loop.time()
-        if now - last_activity_at < SISTER_IDLE_SECONDS:
+        idle_for = now - last_activity_at
+        if idle_for < SISTER_IDLE_SECONDS:
             continue
         if now - last_sister_idle_chat_at < SISTER_IDLE_COOLDOWN:
             continue
+
+        idle_minutes = int(idle_for // 60)
+        print(
+            f"[IRMÃS] Tentativa de conversa espontânea: "
+            f"{idle_minutes} minuto(s) sem mensagem humana."
+        )
 
         channel = next(
             (
@@ -1425,6 +1432,7 @@ async def spontaneous_conversation_loop():
             messages.reverse()
 
             if not messages:
+                print("[IRMÃS] Tentativa cancelada: não há mensagens humanas recentes para contextualizar.")
                 continue
 
             shared_events = await asyncio.to_thread(
@@ -1441,7 +1449,7 @@ async def spontaneous_conversation_loop():
             if loop.time() - last_activity_at < SISTER_IDLE_SECONDS:
                 continue
             if not opening or not opening.strip():
-                print("Conversa das irmãs adiada: Rem não encontrou assunto natural.")
+                print("[IRMÃS] Sem assunto natural no momento. Nova tentativa em 8 minutos.")
                 continue
 
             await channel.send(
@@ -1462,7 +1470,7 @@ async def spontaneous_conversation_loop():
             if last_activity_at != activity_snapshot:
                 continue
             if not reply or not reply.strip():
-                print("Ram preferiu não acrescentar nada à conversa.")
+                print("[IRMÃS] Ram não encontrou uma resposta natural. Nova tentativa em 8 minutos.")
                 continue
 
             await ram_channel.send(
@@ -1479,7 +1487,7 @@ async def spontaneous_conversation_loop():
 
             last_activity_at = loop.time()
             ram_last_activity_at = last_activity_at
-            print("Rem e Ram conversaram no canal durante o período de inatividade.")
+            print("[IRMÃS] Conversa publicada com sucesso no canal. Nova verificação após 8 minutos de silêncio.")
 
         except Exception as error:
             print(
