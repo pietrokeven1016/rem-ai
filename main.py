@@ -1,3 +1,4 @@
+main
 import os
 import json
 import asyncio
@@ -1098,6 +1099,72 @@ que surjam naturalmente da conversa. Não invente experiências, atividades ou a
 """
 
 
+
+def register_message_for_ram(author_name, content):
+    """
+    Registra um recado explícito destinado à Ram.
+    O recado só é considerado recebido por Ram depois que ela responder
+    com esse conteúdo disponível no contexto.
+    """
+    text = (content or "").strip()
+    patterns = [
+        r"\b(?:fala|diz|avisa|conte|conta|manda|envia|passa|transmite)\s+(?:isso\s+)?(?:pra|para|a)\s+(?:a\s+)?ram\b\s*(?:que\s*)?[:,-]?\s*(.+)$",
+        r"\b(?:recado|mensagem)\s+(?:pra|para|a)\s+(?:a\s+)?ram\b\s*[:,-]?\s*(.+)$",
+        r"\b(?:pode\s+)?(?:avisar|falar|dizer|contar|mandar|passar)\s+(?:isso\s+)?(?:pra|para|a)\s+(?:a\s+)?ram\b\s*[:,-]?\s*(.+)$",
+    ]
+    note = ""
+    for pattern in patterns:
+        match = re.search(pattern, text, flags=re.IGNORECASE)
+        if match:
+            note = match.group(1).strip(" \t\r\n:,-")
+            break
+    if not note:
+        return ""
+
+    note = note[:600]
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    payload = (
+        f"RECADO PENDENTE PARA RAM\n"
+        f"Enviado por: {author_name}\n"
+        f"Registrado em: {stamp}\n"
+        f"Conteúdo: {note}\n"
+        f"Status: ainda não confirmado como lido pela Ram."
+    )
+    try:
+        memory_ram.save_shared_sisters_memory(
+            "sisters_message_to_ram", payload,
+            source_user_id=None, created_by="rem"
+        )
+        print(f"[IRMÃS] Recado de {author_name} registrado para Ram.")
+        return note
+    except Exception as error:
+        print("[IRMÃS] Falha ao registrar recado para Ram:",
+              type(error).__name__, str(error)[:250])
+        return ""
+
+
+def mark_message_received_by_ram():
+    """Marca o recado como recebido somente após Ram conseguir responder."""
+    try:
+        current = _shared_memory_text("sisters_message_to_ram")
+        if not current or "RECADO PENDENTE PARA RAM" not in current:
+            return
+        updated = current.replace(
+            "RECADO PENDENTE PARA RAM", "RECADO RECEBIDO PELA RAM"
+        ).replace(
+            "Status: ainda não confirmado como lido pela Ram.",
+            "Status: Ram recebeu o recado ao responder no Discord."
+        )
+        memory_ram.save_shared_sisters_memory(
+            "sisters_message_to_ram", updated,
+            source_user_id=None, created_by="ram"
+        )
+        print("[IRMÃS] Ram confirmou o recebimento do recado.")
+    except Exception as error:
+        print("[IRMÃS] Não foi possível atualizar o recebimento do recado:",
+              type(error).__name__, str(error)[:250])
+
+
 # =========================
 # RESPOSTA DIRETA DA REM
 # =========================
@@ -1126,6 +1193,22 @@ def generate_response(user_id):
     except Exception as shared_error:
         print("Não foi possível carregar memória compartilhada para Rem:",
               str(shared_error)[:250])
+
+    # Estado explícito dos recados: Rem não deve contradizer uma entrega registrada.
+    try:
+        sister_note = _shared_memory_text("sisters_message_to_ram")
+        if sister_note:
+            system_prompt += (
+                "\\n\\nSTATUS REAL DO ÚLTIMO RECADO PARA RAM:\\n"
+                + sister_note
+                + "\\nNão negue um recado que esteja marcado como recebido. "
+                  "Se ainda estiver pendente, diga que foi registrado, mas que Ram "
+                  "ainda não confirmou a leitura. Nunca afirme que conversou pessoalmente "
+                  "com Ram se isso não estiver registrado."
+            )
+    except Exception as note_error:
+        print("Não foi possível consultar o estado do recado para Ram:",
+              str(note_error)[:200])
 
     if user_memory:
         system_prompt += """
@@ -1929,10 +2012,24 @@ async def on_message(message):
                 message.content,
             )
 
+            sister_note = await asyncio.to_thread(
+                register_message_for_ram,
+                message.author.display_name,
+                message.content
+            )
+
             async with message.channel.typing():
                 answer = await asyncio.to_thread(
                     generate_response,
                     user_id,
+                )
+
+            # Resposta determinística: não deixa a IA dizer que entregou
+            # pessoalmente um recado que ainda está aguardando a leitura da Ram.
+            if sister_note:
+                answer = (
+                    f"Claro. Deixei seu recado registrado para Ram: "
+                    f"“{sister_note}”. Ela poderá lê-lo no próximo contato dela."
                 )
 
             memory.save_message(
@@ -2151,6 +2248,20 @@ def generate_ram_response(user_id):
             )
     except Exception as error:
         print("Falha ao ler memória compartilhada para Ram:", str(error)[:200])
+
+    # Recados registrados por Rem ficam visíveis para Ram no próximo contato.
+    try:
+        sister_note = _shared_memory_text("sisters_message_to_ram")
+        if sister_note:
+            system_prompt += (
+                "\\n\\nRECADO QUE REM DEIXOU PARA VOCÊ:\\n"
+                + sister_note
+                + "\\nSe o status for pendente, considere este recado como recebido "
+                  "agora que ele foi apresentado a você. Reconheça-o naturalmente na "
+                  "resposta, sem afirmar que já tinha lido antes."
+            )
+    except Exception as note_error:
+        print("Falha ao carregar recado de Rem para Ram:", str(note_error)[:200])
 
     transcript = "\n".join(
         ("Ram" if x["role"] == "assistant" else "Pessoa") + ": " + x["content"]
@@ -2402,6 +2513,8 @@ async def on_message(message):
                 allowed_mentions=discord.AllowedMentions.none()
             )
 
+            await asyncio.to_thread(mark_message_received_by_ram)
+
             await asyncio.to_thread(
                 record_shared_server_event,
                 message.author.display_name, message.content, answer,
@@ -2450,3 +2563,398 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         print("Encerrando Rem e Ram...")
+memory
+
+import os
+from datetime import datetime, timezone
+from supabase import create_client
+
+SUPABASE_URL = os.environ["SUPABASE_URL"]
+SUPABASE_SECRET_KEY = os.environ["SUPABASE_SECRET_KEY"]
+supabase = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
+
+MAX_HISTORY = 12
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+
+# =========================
+# HISTÓRICO DE CONVERSAS
+# =========================
+
+def save_message(user_id, role, content):
+    user_id = str(user_id)
+    supabase.table("conversation_history").insert({
+        "user_id": user_id,
+        "role": role,
+        "content": content,
+    }).execute()
+
+    result = (
+        supabase.table("conversation_history")
+        .select("id")
+        .eq("user_id", user_id)
+        .order("id", desc=True)
+        .limit(MAX_HISTORY)
+        .execute()
+    )
+    rows = result.data or []
+    if len(rows) == MAX_HISTORY:
+        oldest_id = min(row["id"] for row in rows)
+        supabase.table("conversation_history").delete().eq(
+            "user_id", user_id
+        ).lt("id", oldest_id).execute()
+
+
+def get_history(user_id):
+    result = (
+        supabase.table("conversation_history")
+        .select("role, content")
+        .eq("user_id", str(user_id))
+        .order("id", desc=True)
+        .limit(MAX_HISTORY)
+        .execute()
+    )
+    rows = list(reversed(result.data or []))
+    return [{"role": row["role"], "content": row["content"]} for row in rows]
+
+
+# =========================
+# MEMÓRIA INDIVIDUAL
+# =========================
+
+def get_user_memory(user_id):
+    result = (
+        supabase.table("user_memory")
+        .select("memory_text")
+        .eq("user_id", str(user_id))
+        .limit(1)
+        .execute()
+    )
+    if not result.data:
+        return ""
+    return result.data[0].get("memory_text") or ""
+
+
+def save_user_memory(user_id, memory_text):
+    supabase.table("user_memory").upsert({
+        "user_id": str(user_id),
+        "memory_text": str(memory_text)[:1500],
+        "updated_at": _now_iso(),
+    }).execute()
+
+
+def count_user_messages_since_memory_update(user_id):
+    """Conta mensagens do usuário desde a última consolidação de memória."""
+    user_id = str(user_id)
+    saved = (
+        supabase.table("user_memory")
+        .select("updated_at")
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    query = (
+        supabase.table("conversation_history")
+        .select("id")
+        .eq("user_id", user_id)
+        .eq("role", "user")
+    )
+    if saved.data and saved.data[0].get("updated_at"):
+        query = query.gt("created_at", saved.data[0]["updated_at"])
+    result = query.execute()
+    return len(result.data or [])
+
+
+# =========================
+# NOME DE EXIBIÇÃO DO DISCORD
+# =========================
+
+def update_user_display_name(user_id, display_name):
+    """
+    Atualiza o nome de exibição sem alterar o ID
+    nem sobrescrever os dados do relacionamento.
+    """
+    user_id = str(user_id)
+    display_name = str(display_name or "").strip()[:100]
+
+    if not display_name:
+        return
+
+    # Garante que exista um relacionamento para atualizar.
+    get_relationship(user_id)
+
+    supabase.table("user_relationships").update({
+        "display_name": display_name,
+    }).eq("user_id", user_id).execute()
+
+
+# =========================
+# LIMPEZA DE DADOS INDIVIDUAIS
+# =========================
+
+def clear_user_data(user_id):
+    user_id = str(user_id)
+    for table in ("conversation_history", "user_memory", "user_relationships"):
+        supabase.table(table).delete().eq("user_id", user_id).execute()
+
+    # Remove relatos sociais em que esta pessoa era a fonte ou o alvo.
+    supabase.table("social_memory").delete().eq(
+        "source_user_id", user_id
+    ).execute()
+    supabase.table("social_memory").delete().eq(
+        "subject_user_id", user_id
+    ).execute()
+
+
+# =========================
+# RELACIONAMENTOS
+# =========================
+
+def get_relationship(user_id):
+    user_id = str(user_id)
+    result = (
+        supabase.table("user_relationships")
+        .select(
+            "trust_score, affinity_score, irritation_score, "
+            "relationship_summary, updated_at, display_name"
+        )
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+
+    if result.data:
+        row = result.data[0]
+        updated_at = row.get("updated_at")
+
+        if updated_at:
+            try:
+                stamp = datetime.fromisoformat(
+                    updated_at.replace("Z", "+00:00")
+                )
+                elapsed_hours = (
+                    datetime.now(timezone.utc) - stamp
+                ).total_seconds() / 3600
+
+                decay = int(elapsed_hours // 24)
+
+                if decay > 0:
+                    row["irritation_score"] = max(
+                        0,
+                        int(row.get("irritation_score", 0)) - decay
+                    )
+
+                    supabase.table("user_relationships").update({
+                        "irritation_score": row["irritation_score"],
+                        "updated_at": _now_iso(),
+                    }).eq("user_id", user_id).execute()
+
+            except (ValueError, TypeError):
+                pass
+
+        return row
+
+    neutral = {
+        "user_id": user_id,
+        "trust_score": 50,
+        "affinity_score": 50,
+        "irritation_score": 0,
+        "relationship_summary": "",
+        "updated_at": _now_iso(),
+    }
+
+    supabase.table("user_relationships").insert(neutral).execute()
+
+    return {
+        key: value
+        for key, value in neutral.items()
+        if key != "user_id"
+    }
+
+
+def update_relationship(
+    user_id,
+    trust_delta=0,
+    affinity_delta=0,
+    irritation_delta=0,
+    summary=None
+):
+    current = get_relationship(user_id)
+
+    def bounded(field, delta):
+        return max(
+            0,
+            min(100, int(current.get(field, 0)) + int(delta))
+        )
+
+    values = {
+        "user_id": str(user_id),
+        "trust_score": bounded("trust_score", trust_delta),
+        "affinity_score": bounded("affinity_score", affinity_delta),
+        "irritation_score": bounded("irritation_score", irritation_delta),
+        "relationship_summary": (
+            str(summary)[:700]
+            if summary is not None
+            else current.get("relationship_summary", "")
+        ),
+        "updated_at": _now_iso(),
+    }
+
+    # Preserva o nome já salvo durante atualizações emocionais.
+    if current.get("display_name"):
+        values["display_name"] = current["display_name"]
+
+    supabase.table("user_relationships").upsert(values).execute()
+
+    return {
+        key: value
+        for key, value in values.items()
+        if key != "user_id"
+    }
+
+
+# =========================
+# REGISTRO DE INTERAÇÕES
+# =========================
+
+def register_interaction(user_id, display_name=None):
+    user_id = str(user_id)
+
+    get_relationship(user_id)
+
+    # Atualiza o apelido sempre que a pessoa conversa com Rem.
+    if display_name:
+        update_user_display_name(user_id, display_name)
+
+    result = (
+        supabase.table("user_relationships")
+        .select("interaction_count")
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+
+    count = (
+        int(result.data[0].get("interaction_count") or 0)
+        if result.data else 0
+    )
+
+    supabase.table("user_relationships").update({
+        "interaction_count": count + 1,
+        "last_interaction_at": _now_iso(),
+    }).eq("user_id", user_id).execute()
+
+
+# =========================
+# MENÇÕES ESPONTÂNEAS
+# =========================
+
+def get_ping_candidates():
+    result = supabase.table("user_relationships").select(
+        "user_id, display_name, trust_score, affinity_score, "
+        "irritation_score, relationship_summary, interaction_count, "
+        "last_interaction_at, last_rem_ping_at, rem_ping_opt_out"
+    ).execute()
+
+    return result.data or []
+
+
+def mark_rem_ping_sent(user_id):
+    supabase.table("user_relationships").update({
+        "last_rem_ping_at": _now_iso(),
+    }).eq("user_id", str(user_id)).execute()
+
+
+def set_rem_ping_opt_out(user_id, opted_out):
+    user_id = str(user_id)
+    get_relationship(user_id)
+
+    supabase.table("user_relationships").update({
+        "rem_ping_opt_out": bool(opted_out),
+    }).eq("user_id", user_id).execute()
+
+
+# =========================
+# MEMÓRIA SOCIAL E MEMÓRIA COMPARTILHADA DA REM
+# =========================
+
+def get_shared_rem_memory(limit=80):
+    """Fatos persistentes sobre Rem que devem ser consistentes entre usuários."""
+    result = (
+        supabase.table("rem_shared_memory")
+        .select("memory_key, memory_value, updated_at")
+        .order("updated_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return result.data or []
+
+
+def save_shared_rem_memory(memory_key, memory_value, source_user_id=None):
+    key = str(memory_key).strip()[:100]
+    value = str(memory_value).strip()[:700]
+
+    if not key or not value:
+        return
+
+    supabase.table("rem_shared_memory").upsert({
+        "memory_key": key,
+        "memory_value": value,
+        "source_user_id": str(source_user_id) if source_user_id else None,
+        "updated_at": _now_iso(),
+    }, on_conflict="memory_key").execute()
+
+
+def save_social_claim(
+    subject_user_id,
+    source_user_id,
+    subject_name,
+    source_name,
+    claim_text,
+    claim_type="relato"
+):
+    """Guarda uma afirmação sobre alguém como relato não verificado."""
+    supabase.table("social_memory").insert({
+        "subject_user_id": str(subject_user_id),
+        "source_user_id": str(source_user_id),
+        "subject_name": str(subject_name)[:100],
+        "source_name": str(source_name)[:100],
+        "claim_text": str(claim_text)[:1000],
+        "claim_type": str(claim_type)[:40],
+        "verification_status": "nao_verificado",
+        "created_at": _now_iso(),
+    }).execute()
+
+
+def get_social_memory_about_user(user_id, limit=12):
+    result = (
+        supabase.table("social_memory")
+        .select(
+            "source_user_id, source_name, subject_name, claim_text, "
+            "claim_type, verification_status, created_at"
+        )
+        .eq("subject_user_id", str(user_id))
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return result.data or []
+
+
+def get_social_claims_made_by_user(user_id, limit=12):
+    result = (
+        supabase.table("social_memory")
+        .select(
+            "subject_user_id, subject_name, claim_text, "
+            "claim_type, verification_status, created_at"
+        )
+        .eq("source_user_id", str(user_id))
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return result.data or []
+
