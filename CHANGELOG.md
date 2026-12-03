@@ -1,8 +1,8 @@
-# Changelog — versão 3
+# Changelog — v4 reset seguro de contexto
 
-- Reforçada a motivação pessoal de Ram para servir Roswaal, sem reduzir sua lealdade a relação de patrono.
-- Incluída orientação explícita para responder perguntas sobre Rem com intimidade natural de irmã.
-- Incluída função `build_turn_voice_guidance()` para detectar perguntas de opinião, alternativas/motivos, provocações amistosas e perguntas sobre a irmã.
-- A orientação contextual é adicionada às respostas diretas de Rem e Ram sem novas chamadas de IA ou consultas ao Supabase.
-- Preservados cooldown de sticker de 3 minutos, menção de resposta da Ram, provedores, fallback, tabelas e memórias.
-- Nenhuma migração SQL é necessária.
+- Impede que respostas geradas por Rem/Ram sejam armazenadas como fatos em eventos compartilhados novos.
+- Sanitiza os eventos antigos, preservando apenas mensagens humanas observadas.
+- Remove transcrições privadas/públicas geradas dos prompts de resposta direta aos membros.
+- Mantém recados explícitos de Rem para Ram.
+- Não altera tabelas, colunas, memória de longo prazo ou relacionamentos.
+- Mantém o cooldown de stickers e o restante do comportamento existente da v3.

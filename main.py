@@ -1214,25 +1214,9 @@ Para a figurinha pensativa da Rem, use true somente quando a fala final mostrar 
         except Exception as error:
             print("Não foi possível carregar memória própria da Rem:", type(error).__name__, str(error)[:180])
 
-        try:
-            shared_sisters = memory_ram.get_shared_sisters_memory(limit=8)
-            relevant_rows = [
-                item for item in shared_sisters
-                if item.get("memory_key") in {
-                    "server_recent_events", "sisters_private_conversation",
-                    "sisters_public_conversation", "sisters_message_to_ram",
-                }
-            ]
-            if relevant_rows:
-                system_prompt += (
-                    "\n\nCONTEXTO COMPARTILHADO ENTRE AS IRMÃS (use apenas se responder à pergunta):\n"
-                    + "\n".join(
-                        f"- {item.get('memory_key', '')}: {str(item.get('memory_value', ''))[:500]}"
-                        for item in relevant_rows[:4]
-                    )
-                )
-        except Exception as error:
-            print("Não foi possível carregar memória compartilhada para Rem:", type(error).__name__, str(error)[:180])
+        # Conversas privadas/públicas geradas pelos próprios modelos e o cache de
+        # eventos do servidor não são fatos canônicos. Não os injete na resposta
+        # direta: isso fazia uma alucinação antiga reaparecer como se fosse memória.
 
     user_prompt = (
         "Responda à mensagem atual abaixo. Use os turnos anteriores somente para resolver referências "
@@ -1534,9 +1518,10 @@ async def spontaneous_conversation_loop():
                 print("[IRMÃS] Tentativa cancelada: não há mensagens humanas recentes para contextualizar.")
                 continue
 
-            shared_events = await asyncio.to_thread(
+            shared_events_raw = await asyncio.to_thread(
                 _shared_memory_text, "server_recent_events"
             )
+            shared_events = _user_only_shared_events(shared_events_raw)
             opening = await asyncio.to_thread(
                 generate_idle_sister_turn, "Rem", messages, shared_events, [], True
             )
@@ -1811,24 +1796,52 @@ def _shared_memory_text(key):
     return ""
 
 
+def _user_only_shared_events(raw_events):
+    """Remove respostas antigas dos bots dos eventos compartilhados.
+
+    O formato legado era: Membro: mensagem | Rem/Ram: resposta gerada.
+    Somente a mensagem do membro é evidência do que aconteceu no servidor.
+    A fala gerada por um modelo nunca deve virar fato sobre as personagens.
+    """
+    clean_lines = []
+    for raw_line in str(raw_events or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        # Remove texto do bot salvo por versões anteriores do registrador.
+        line = re.split(r"\s\|\s(?:Rem|Ram):", line, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+        if "Membro:" in line:
+            clean_lines.append(line)
+    return "\n".join(clean_lines[-8:])
+
+
 def record_shared_server_event(author_name, content, response=None, event_id=None, created_by="rem"):
-    """Mantém um resumo curto dos acontecimentos recentes vistos no canal comum."""
+    """Registra somente mensagens humanas como acontecimentos observados."""
+    if str(author_name or "").strip().casefold() in {"rem", "ram"}:
+        return
     if not (bot.is_ready() and ram_bot.is_ready()):
         return
     try:
         old = _shared_memory_text("server_recent_events")
         marker = f"[{event_id}]" if event_id else ""
-        # O nome do membro não entra no contexto narrativo das personagens.
+        # Somente a mensagem humana é registrada como evento observado.
+        # Respostas dos modelos nunca entram aqui: poderiam conter invenções e
+        # depois seriam recicladas como se fossem lembranças confirmadas.
         entry = f"{marker} Membro: {str(content).strip()[:220]}"
-        if response:
-            entry += f" | {created_by.title()}: {str(response).strip()[:220]}"
         # Evita duplicar a mesma mensagem quando ambos os bots a observam.
-        if marker and marker in old:
-            if response and entry not in old:
-                old = old.replace(marker, entry, 1)
+        lines = [x for x in old.splitlines() if x.strip()]
+        if marker:
+            existing_index = next(
+                (i for i, line in enumerate(lines) if marker in line), None
+            )
+            if existing_index is not None:
+                # Substitui a linha legada completa pela versão somente humana.
+                lines[existing_index] = entry
+            else:
+                lines.append(entry)
         else:
-            old = (old + "\n" + entry).strip()
-        lines = [x for x in old.splitlines() if x.strip()][-8:]
+            lines.append(entry)
+        lines = lines[-8:]
         memory_ram.save_shared_sisters_memory(
             "server_recent_events", "\n".join(lines),
             source_user_id=None, created_by=created_by
@@ -1840,7 +1853,7 @@ def record_shared_server_event(author_name, content, response=None, event_id=Non
 
 def generate_private_sister_conversation():
     """Cria uma troca interna curta; ela não é publicada no canal."""
-    recent = _shared_memory_text("server_recent_events")
+    recent = _user_only_shared_events(_shared_memory_text("server_recent_events"))
     if not recent:
         return ""
     previous = _shared_memory_text("sisters_private_conversation")
@@ -1861,9 +1874,11 @@ DIREÇÃO DE VOZ DE RAM:
 """ + RAM_VOICE_GUIDE
     prompt = (
         "Acontecimentos recentes presenciados no servidor:\n" + recent
-        + "\n\nConversa privada anterior (evite repetir):\n"
+        + "\n\nTrecho privado anterior (use somente para evitar repetir frases; NÃO é prova de fatos):\n"
         + (previous or "Nenhuma ainda.")
-        + "\n\nEscreva uma nova troca privada somente se houver algo interessante; "
+        + "\nNão transforme falas geradas anteriormente em lembranças verdadeiras. "
+        + "Use somente os acontecimentos escritos por membros como fatos observados.\n"
+        + "\nEscreva uma nova troca privada somente se houver algo interessante; "
           "caso contrário, responda exatamente: SEM NOVIDADE."
     )
     result = call_ai(system, prompt, temperature=0.85, max_output_tokens=180)
@@ -1913,10 +1928,11 @@ por ciúme ou apenas para repetir o que {other_name} disse. Você tem opinião p
 Se não houver contribuição útil, responda somente SILÊNCIO. Nunca provoque uma sequência
 de chamadas entre as irmãs. Seja breve, natural e em português brasileiro."""
     prompt = (
-        "Acontecimento atual:\n" + recent_event[:700]
-        + "\n\nConversa privada recente entre as irmãs:\n"
-        + (private_context or "Nenhuma.")
-        + f"\n\nSe {name} tiver algo relevante a acrescentar, escreva somente essa fala. "
+        "Situação atual, observada nesta conversa:\n" + recent_event[:700]
+        + "\n\nUse somente esta situação e os fatos canônicos da personagem. "
+          "Não invente hábitos, lembranças, promessas ou acontecimentos anteriores. "
+          "Não use conversas geradas anteriormente como prova de fatos."
+        + f"\n\nSe {name} tiver algo realmente relevante a acrescentar, escreva somente essa fala. "
           "Caso contrário, responda exatamente SILÊNCIO."
     )
     answer = call_ai(system, prompt, temperature=0.82, max_output_tokens=110)
@@ -1937,7 +1953,8 @@ async def maybe_sister_interjection(responding_sister, channel, user_message, ma
         last_sister_interjection_at = now
 
     other_sister = "ram" if responding_sister == "rem" else "rem"
-    private_context = _shared_memory_text("sisters_private_conversation")
+    # Não injeta transcrições privadas geradas por modelos: elas não são prova de fatos.
+    private_context = ""
     event = (
         f"Pessoa: {getattr(user_message.author, 'display_name', 'Pessoa')}: "
         f"{user_message.content[:350]}\n"
@@ -2448,26 +2465,8 @@ Para a figurinha da Ram, use true somente quando a fala final realmente tiver de
             + user_memory[:1500]
         )
 
-    if should_include_shared_sister_context(latest_message):
-        try:
-            shared = memory_ram.get_shared_sisters_memory(limit=8)
-            relevant_rows = [
-                item for item in shared
-                if item.get("memory_key") in {
-                    "server_recent_events", "sisters_private_conversation",
-                    "sisters_public_conversation", "sisters_message_to_ram",
-                }
-            ]
-            if relevant_rows:
-                system_prompt += (
-                    "\n\nCONTEXTO COMPARTILHADO ENTRE AS IRMÃS (use apenas se pertinente):\n"
-                    + "\n".join(
-                        f"- {item.get('memory_key', '')}: {str(item.get('memory_value', ''))[:500]}"
-                        for item in relevant_rows[:4]
-                    )
-                )
-        except Exception as error:
-            print("Falha ao ler memória compartilhada para Ram:", type(error).__name__, str(error)[:180])
+    # Não carregar transcrições geradas das irmãs como fatos na resposta direta.
+    # O recado explícito de Rem para Ram continua sendo tratado logo abaixo.
 
     if "rem" in latest_message.casefold() or "irmã" in latest_message.casefold() or "irma" in latest_message.casefold():
         try:

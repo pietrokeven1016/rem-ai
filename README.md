@@ -14,3 +14,8 @@ O cooldown independente das figurinhas permanece em 3 minutos. O sistema de men�
 
 ## Verificação
 A compilação estática do Python deve ser feita com Python 3.13. Testes reais dependem das APIs, das permissões no Discord e da configuração externa do Supabase.
+
+
+## Atualização v4 — contexto seguro
+
+Não apaga memórias persistentes. Para limpar apenas o histórico recente de cada personagem para um membro, use `!rem_resetar_conversa` e `!ram_resetar_conversa`. Não execute comandos de limpeza total.
