@@ -1325,53 +1325,69 @@ async def choose_ping_candidate(guild):
 
 
 
-def generate_idle_sister_opening(messages, shared_events):
+def generate_idle_sister_turn(speaker, messages, shared_events, dialogue, allow_end=True):
+    """Gera uma fala da irmã indicada; retorna vazio quando ela encerra naturalmente."""
     context = "\n".join(
         f"{item['author']}: {item['content']}" for item in messages[-10:]
     )
-    system = PERSONALITY + """
-O canal do servidor está quieto. Você decidiu conversar com sua irmã Ram
-sobre algo recente que realmente aconteceu no servidor. Escreva UMA fala curta
-e natural dirigida à Ram, como uma mensagem normal no canal.
-Use somente o contexto fornecido. Não invente intenções, fatos ou histórias
-sobre membros. Se falar de alguém, diferencie observação de opinião e seja
-respeitosa. Não diga que está monitorando o canal. Não marque usuários.
-Não escreva a fala da Ram. Português brasileiro, 1 a 3 frases.
+    transcript = "\n".join(f"{name}: {content}" for name, content in dialogue)
+
+    if speaker == "Rem":
+        personality = PERSONALITY
+        counterpart = "Ram"
+        instructions = """
+Você está conversando publicamente com sua irmã Ram em um canal do Discord.
+Continue a conversa de forma espontânea e coerente com o histórico. Você pode
+concordar, discordar, perguntar, provocar com carinho ou mudar de assunto quando
+houver uma transição natural. Não repita pontos já discutidos. Use somente os
+acontecimentos fornecidos; não invente fatos sobre membros.
+"""
+    else:
+        personality = RAM_PERSONALITY
+        counterpart = "Rem"
+        instructions = """
+Você está conversando publicamente com sua irmã Rem em um canal do Discord.
+Continue com personalidade própria: pode concordar, discordar, corrigir ou
+provocar Rem com sarcasmo elegante. Não concorde automaticamente. Não repita
+pontos já discutidos e não invente fatos sobre membros.
+"""
+
+    if allow_end:
+        ending_rule = "Se a conversa já chegou naturalmente ao fim, responda exatamente ENCERRAR_CONVERSA."
+    else:
+        ending_rule = "Esta é a primeira resposta da conversa: responda ao que sua irmã disse e não encerre ainda."
+
+    system = personality + instructions + f"""
+A outra participante é {counterpart}. Não fale por ela. Não marque usuários,
+não diga que está monitorando o canal e não fale como assistente.
+Português brasileiro. Escreva apenas uma fala curta, de 1 a 3 frases.
+{ending_rule}
 """
     prompt = (
         "Mensagens humanas recentes do canal:\n" + context
-        + "\n\nMemória compartilhada dos acontecimentos recentes:\n"
+        + "\n\nMemória compartilhada dos acontecimentos:\n"
         + (shared_events or "Nenhum acontecimento relevante registrado.")
-        + "\n\nEscreva somente a fala de Rem para Ram."
+        + "\n\nConversa entre as irmãs até agora:\n"
+        + (transcript or "A conversa está começando.")
+        + "\n\nEscreva a próxima fala de " + speaker + "."
     )
-    return call_ai(system, prompt, temperature=0.88, max_output_tokens=130)
-
-
-def generate_idle_sister_reply(messages, shared_events, rem_opening):
-    context = "\n".join(
-        f"{item['author']}: {item['content']}" for item in messages[-10:]
+    result = call_ai(
+        system, prompt,
+        temperature=0.88 if speaker == "Rem" else 0.9,
+        max_output_tokens=130,
     )
-    system = RAM_PERSONALITY + """
-O canal do servidor está quieto e Rem acabou de iniciar uma conversa com você.
-Responda diretamente ao comentário dela. Ram tem personalidade independente:
-pode concordar, discordar, corrigir ou provocar Rem com sarcasmo elegante.
-Não concorde automaticamente. Use somente fatos do contexto; opiniões sobre
-membros devem ser apresentadas como impressões, nunca como certezas.
-Não invente acontecimentos, não marque usuários e não fale como assistente.
-Português brasileiro, 1 a 3 frases. Escreva somente a resposta de Ram.
-"""
-    prompt = (
-        "Mensagens humanas recentes do canal:\n" + context
-        + "\n\nAcontecimentos compartilhados:\n"
-        + (shared_events or "Nenhum acontecimento relevante registrado.")
-        + "\n\nRem acabou de dizer:\n" + rem_opening[:500]
-        + "\n\nResponda como Ram."
-    )
-    return call_ai(system, prompt, temperature=0.9, max_output_tokens=130)
+    if not result:
+        return ""
+    result = result.strip()
+    if result.upper().replace(" ", "_") in (
+        "ENCERRAR_CONVERSA", "FIM_DA_CONVERSA", "SEM_NOVIDADE"
+    ):
+        return ""
+    return result[:850]
 
 
 async def spontaneous_conversation_loop():
-    """Coordena uma conversa pública entre as irmãs após um período sem atividade humana."""
+    """Conversa pública das irmãs: 2 a 20 falas, com encerramento natural."""
     global last_activity_at, ram_last_activity_at, last_sister_idle_chat_at
 
     await bot.wait_until_ready()
@@ -1398,28 +1414,25 @@ async def spontaneous_conversation_loop():
         )
 
         channel = next(
-            (
-                c for c in bot.get_all_channels()
-                if isinstance(c, discord.TextChannel) and c.name == CHANNEL_NAME
-            ),
+            (c for c in bot.get_all_channels()
+             if isinstance(c, discord.TextChannel) and c.name == CHANNEL_NAME),
             None,
         )
         ram_channel = next(
-            (
-                c for c in ram_bot.get_all_channels()
-                if isinstance(c, discord.TextChannel)
-                and c.name == CHANNEL_NAME
-                and c.guild.id == channel.guild.id
-            ),
+            (c for c in ram_bot.get_all_channels()
+             if isinstance(c, discord.TextChannel)
+             and c.name == CHANNEL_NAME and channel
+             and c.guild.id == channel.guild.id),
             None,
-        ) if channel else None
+        )
 
+        # Registra a tentativa mesmo se o canal não estiver disponível, evitando logs a cada 30 s.
+        last_sister_idle_chat_at = now
         if channel is None or ram_channel is None:
+            print("[IRMÃS] Tentativa cancelada: não encontrei o canal das duas irmãs.")
             continue
 
         activity_snapshot = last_activity_at
-        last_sister_idle_chat_at = now
-
         try:
             messages = []
             async for msg in channel.history(limit=20):
@@ -1438,56 +1451,70 @@ async def spontaneous_conversation_loop():
             shared_events = await asyncio.to_thread(
                 _shared_memory_text, "server_recent_events"
             )
-
             opening = await asyncio.to_thread(
-                generate_idle_sister_opening, messages, shared_events
+                generate_idle_sister_turn, "Rem", messages, shared_events, [], True
             )
 
-            # Se alguém voltou a conversar enquanto a IA gerava, cancelar o ciclo.
-            if last_activity_at != activity_snapshot:
+            if last_activity_at != activity_snapshot or loop.time() - last_activity_at < SISTER_IDLE_SECONDS:
+                print("[IRMÃS] Tentativa cancelada: alguém voltou a falar durante a preparação.")
                 continue
-            if loop.time() - last_activity_at < SISTER_IDLE_SECONDS:
-                continue
-            if not opening or not opening.strip():
+            if not opening:
                 print("[IRMÃS] Sem assunto natural no momento. Nova tentativa em 8 minutos.")
                 continue
 
+            dialogue = [("Rem", opening)]
             await channel.send(
-                f"**Rem:** {opening[:850]}",
+                f"**Rem:** {opening}",
                 allowed_mentions=discord.AllowedMentions.none(),
             )
 
-            # Pequena pausa para a troca parecer uma conversa, não uma resposta dupla.
-            await asyncio.sleep(3)
+            # A primeira resposta da Ram é obrigatória para formar o diálogo inicial.
+            # Depois disso, cada irmã pode encerrar naturalmente a conversa.
+            for turn_number in range(2, 21):
+                await asyncio.sleep(3)
+                if last_activity_at != activity_snapshot or loop.time() - last_activity_at < SISTER_IDLE_SECONDS:
+                    print("[IRMÃS] Conversa interrompida: alguém voltou a falar no canal.")
+                    break
 
-            if last_activity_at != activity_snapshot:
-                continue
+                speaker = "Ram" if turn_number % 2 == 0 else "Rem"
+                target_channel = ram_channel if speaker == "Ram" else channel
+                next_line = await asyncio.to_thread(
+                    generate_idle_sister_turn,
+                    speaker, messages, shared_events, dialogue,
+                    turn_number != 2,
+                )
 
-            reply = await asyncio.to_thread(
-                generate_idle_sister_reply, messages, shared_events, opening
+                if last_activity_at != activity_snapshot:
+                    print("[IRMÃS] Conversa interrompida durante a geração: alguém voltou a falar.")
+                    break
+                if not next_line:
+                    print(
+                        f"[IRMÃS] {speaker} encerrou a conversa naturalmente "
+                        f"após {len(dialogue)} fala(s)."
+                    )
+                    break
+
+                await target_channel.send(
+                    f"**{speaker}:** {next_line}",
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+                dialogue.append((speaker, next_line))
+
+            dialogue_text = "\n".join(
+                f"{name}: {content[:300]}" for name, content in dialogue
             )
-
-            if last_activity_at != activity_snapshot:
-                continue
-            if not reply or not reply.strip():
-                print("[IRMÃS] Ram não encontrou uma resposta natural. Nova tentativa em 8 minutos.")
-                continue
-
-            await ram_channel.send(
-                f"**Ram:** {reply[:850]}",
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-
-            # Guarda o diálogo público para que as duas possam retomá-lo depois.
-            dialogue = f"Rem: {opening[:300]}\nRam: {reply[:300]}"
             await asyncio.to_thread(
                 memory_ram.save_shared_sisters_memory,
-                "sisters_public_conversation", dialogue, None, "sisters"
+                "sisters_public_conversation", dialogue_text, None, "sisters"
             )
 
+            # A conversa espontânea não deve reiniciar imediatamente.
             last_activity_at = loop.time()
             ram_last_activity_at = last_activity_at
-            print("[IRMÃS] Conversa publicada com sucesso no canal. Nova verificação após 8 minutos de silêncio.")
+            if len(dialogue) >= 20:
+                print("[IRMÃS] Conversa encerrada ao atingir o limite máximo de 20 falas.")
+            else:
+                print(f"[IRMÃS] Conversa encerrada com {len(dialogue)} fala(s).")
 
         except Exception as error:
             print(
