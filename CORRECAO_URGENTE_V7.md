@@ -65,3 +65,20 @@ Os testes de provedores existentes incluem fallback simulado de Gemini para Groq
 ## Integridade dos dados e funcionalidades
 
 Nenhum SQL ou migração foi executado. Nenhuma tabela, registro, memória ou histórico foi apagado ou alterado pela auditoria. Personalidades, comandos, stickers, promessas, diários, relacionamentos, memória social, comunicação entre irmãs, status, fallback e variáveis de ambiente foram mantidos.
+
+## Correção complementar após teste no Discord (03/12/2026)
+
+Após a primeira versão corrigida entrar em execução, os logs confirmaram que os eventos `on_message` estavam funcionando. O erro seguinte foi:
+
+`KeyError: 'capture_social_claims'`
+
+Causa: `main.py` importa a função com o nome `capture_mentioned_social_claims`, e os handlers recebem `globals()` como contexto. Porém, `bot_rem.py` e `bot_ram.py` tentavam acessar a chave `capture_social_claims`, que não existia nesse contexto.
+
+Correção aplicada: os dois handlers agora acessam `ctx["capture_mentioned_social_claims"]`, alinhado ao nome efetivamente importado em `main.py`. Foi acrescentado um teste de regressão para impedir divergência futura entre o nome importado e a chave consultada pelos dois bots.
+
+Validação após a correção complementar:
+- `python -m compileall -q .`: aprovado.
+- `python -m pytest -q`: **70 testes aprovados + 9 subtestes**.
+- `python -m unittest discover -s tests -q`: **70 testes aprovados**.
+
+Nenhuma migração SQL ou alteração nos dados do Supabase foi necessária para corrigir este `KeyError`.

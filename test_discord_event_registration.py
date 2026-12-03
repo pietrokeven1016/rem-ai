@@ -21,6 +21,29 @@ class DiscordEventRegistrationTests(unittest.TestCase):
                             registrations.append(target.value.id)
         self.assertCountEqual(registrations, ["bot", "ram_bot"])
 
+
+    def test_social_memory_callback_key_matches_main_import(self):
+        root = MAIN_PATH.parent
+        main_tree = ast.parse(MAIN_PATH.read_text(encoding="utf-8"))
+        imported_names = {
+            alias.asname or alias.name
+            for node in ast.walk(main_tree)
+            if isinstance(node, ast.ImportFrom) and node.module == "social_memory"
+            for alias in node.names
+        }
+        self.assertIn("capture_mentioned_social_claims", imported_names)
+        for filename in ("bot_rem.py", "bot_ram.py"):
+            tree = ast.parse((root / filename).read_text(encoding="utf-8"))
+            callback_keys = {
+                node.slice.value
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Subscript)
+                and isinstance(node.value, ast.Name) and node.value.id == "ctx"
+                and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str)
+                and "social_claim" in node.slice.value
+            }
+            self.assertEqual(callback_keys, {"capture_mentioned_social_claims"}, filename)
+
     def test_dispatch_helpers_are_not_registered_as_events(self):
         tree = ast.parse(MAIN_PATH.read_text(encoding="utf-8"))
         bad_registrations = []

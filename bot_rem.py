@@ -77,7 +77,7 @@ async def handle_rem_message(message, ctx):
             await asyncio.to_thread(ctx["promises"].resolve_promises_from_reply, "rem", user_id, message.content)
             await asyncio.to_thread(ctx["promises"].register_promise_from_message, "rem", user_id,
                                     message.author.display_name, message.content)
-            await asyncio.to_thread(ctx["capture_social_claims"], "rem", user_id,
+            await asyncio.to_thread(ctx["capture_mentioned_social_claims"], "rem", user_id,
                                     message.author.display_name, message.content,
                                     message.mentions, ctx["memory"])
             ctx["record_daily_observation"]("rem", message)
