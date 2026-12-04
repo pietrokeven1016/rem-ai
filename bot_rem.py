@@ -1,6 +1,27 @@
 """Evento de mensagens da conta Rem. A lógica é injetada pelo módulo principal."""
 import asyncio
+import time
 import discord
+
+
+async def _send_character_reply(message, content):
+    allowed = discord.AllowedMentions(
+        users=False, roles=False, everyone=False, replied_user=True
+    )
+    try:
+        await message.reply(
+            content, mention_author=True, allowed_mentions=allowed
+        )
+    except discord.HTTPException as error:
+        # A mensagem original pode ter sido apagada enquanto a IA gerava.
+        # Nesse caso, envia no canal sem message_reference em vez de falhar.
+        if getattr(error, "code", None) != 50035:
+            raise
+        print("[DISCORD] Rem: mensagem original indisponível; enviando sem referência.")
+        await message.channel.send(
+            content,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
 
 
 async def handle_rem_message(message, ctx):
@@ -40,6 +61,7 @@ async def handle_rem_message(message, ctx):
     lock = ctx["user_locks"].setdefault(user_id, asyncio.Lock())
     response_sent = False
     stage = "roteamento"
+    request_started = time.monotonic()
 
     async with lock:
         if await ctx["handle_admin_relations_command"](message, ctx["memory"], ctx["memory_ram"]):
@@ -91,12 +113,15 @@ async def handle_rem_message(message, ctx):
                 for member in message.mentions if not getattr(member, "bot", False)
             ]
             print("[MEMÓRIA] Rem: histórico e dados do usuário registrados; preparando contexto.")
+            print(f"[TEMPO] Rem: preparação de memória={time.monotonic() - request_started:.2f}s.")
             stage = "provedores de IA: geração da resposta"
+            generation_started = time.monotonic()
             async with message.channel.typing():
                 print("[IA] Rem: enviando contexto aos provedores.")
                 answer, use_sticker, promise_ids, note_from_ram = await asyncio.to_thread(
                     ctx["generate_response"], user_id, message.author.display_name, social_targets
                 )
+            print(f"[TEMPO] Rem: geração/contexto={time.monotonic() - generation_started:.2f}s.")
 
             if sister_note:
                 answer = (f"Claro. Deixei seu recado registrado para Ram: “{sister_note}”. "
@@ -107,12 +132,10 @@ async def handle_rem_message(message, ctx):
 
             print("[DISCORD] Rem: enviando resposta ao canal.")
             stage = "Discord: envio da resposta"
-            await message.reply(
-                answer[:1900], mention_author=True,
-                allowed_mentions=discord.AllowedMentions(users=False, roles=False, everyone=False, replied_user=True),
-            )
+            await _send_character_reply(message, answer[:1900])
             response_sent = True
             print("[SUCESSO] Rem respondeu ao usuário.")
+            print(f"[TEMPO] Rem: tempo até resposta enviada={time.monotonic() - request_started:.2f}s.")
             stage = "pós-resposta: sticker e persistência do histórico"
             await ctx["send_character_sticker"](message, "rem", use_sticker)
             await asyncio.to_thread(ctx["memory"].save_message, user_id, "assistant", answer)
@@ -141,7 +164,9 @@ async def handle_rem_message(message, ctx):
             )
             if not response_sent:
                 try:
-                    await message.reply("Perdão... Rem teve um pequeno problema. Poderia tentar novamente?",
-                                        mention_author=True, allowed_mentions=discord.AllowedMentions.none())
+                    await message.channel.send(
+                        "Perdão... Rem teve um pequeno problema. Poderia tentar novamente?",
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
                 except Exception as reply_error:
                     print("Erro ao enviar mensagem de erro da Rem:", str(reply_error)[:180])

@@ -41,7 +41,7 @@ openrouter_client = (
     if OPENROUTER_API_KEY else None
 )
 
-api_lock = threading.Lock()
+provider_state_lock = threading.Lock()
 provider_cooldowns = {name: 0.0 for name in ("Gemini", "Groq", "Cloudflare", "OpenRouter")}
 
 def extract_gemini_text(response):
@@ -125,9 +125,10 @@ def _safe_error_text(error):
 
 
 def mark_provider_failure(name, error):
-    provider_cooldowns[name] = (
-        time.monotonic() + provider_cooldown_seconds(error)
-    )
+    with provider_state_lock:
+        provider_cooldowns[name] = (
+            time.monotonic() + provider_cooldown_seconds(error)
+        )
     print(
         f"[IA] Provedor {name} indisponível temporariamente: "
         f"{type(error).__name__}: {_safe_error_text(error)}"
@@ -135,7 +136,8 @@ def mark_provider_failure(name, error):
 
 
 def provider_is_ready(name):
-    return time.monotonic() >= provider_cooldowns[name]
+    with provider_state_lock:
+        return time.monotonic() >= provider_cooldowns[name]
 
 
 
@@ -331,16 +333,11 @@ def call_ai(
     max_output_tokens=400,
     conversation_history=None,
 ):
-    """
-    Ordem de tentativa:
-    1. Gemini
-    2. Groq
-    3. Cloudflare Workers AI
-    4. OpenRouter
+    """Tenta os provedores em ordem, sem bloquear Rem e Ram entre si.
 
-    Um provedor que falhou entra em pausa temporária.
+    A consulta de cooldown é protegida por lock, mas a chamada HTTP ocorre fora
+    dele. Assim, uma requisição lenta da Rem não mantém a Ram presa na fila.
     """
-
     providers = [
         ("Gemini", gemini_client, call_gemini),
         ("Groq", groq_client, call_groq),
@@ -351,37 +348,39 @@ def call_ai(
         ),
         ("OpenRouter", openrouter_client, call_openrouter),
     ]
+    request_started = time.monotonic()
 
-    with api_lock:
-        for name, available, function in providers:
-            if not available:
-                continue
+    for name, available, function in providers:
+        if not available:
+            continue
+        if not provider_is_ready(name):
+            print(f"[IA] {name} ignorado: em período temporário de espera.")
+            continue
 
-            if not provider_is_ready(name):
-                print(f"[IA] {name} ignorado: em período temporário de espera.")
-                continue
-
-            try:
-                print(f"[IA] Tentando provedor {name}.")
-                answer = function(
-                    system_prompt,
-                    user_prompt,
-                    temperature,
-                    max_output_tokens,
-                    conversation_history=conversation_history,
-                )
-
-                if answer:
-                    print(f"[IA] Resposta recebida do provedor {name}.")
+        provider_started = time.monotonic()
+        try:
+            print(f"[IA] Tentando provedor {name}.")
+            answer = function(
+                system_prompt,
+                user_prompt,
+                temperature,
+                max_output_tokens,
+                conversation_history=conversation_history,
+            )
+            elapsed = time.monotonic() - provider_started
+            if answer:
+                with provider_state_lock:
                     provider_cooldowns[name] = 0.0
-                    return answer
+                print(f"[IA] Resposta recebida do provedor {name} ({elapsed:.2f}s).")
+                print(f"[TEMPO] Geração IA concluída em {time.monotonic() - request_started:.2f}s.")
+                return answer
+            raise RuntimeError("O provedor retornou uma resposta vazia.")
+        except Exception as error:
+            elapsed = time.monotonic() - provider_started
+            print(f"[TEMPO] Provedor {name} falhou após {elapsed:.2f}s.")
+            mark_provider_failure(name, error)
 
-                raise RuntimeError("O provedor retornou uma resposta vazia.")
-
-            except Exception as error:
-                mark_provider_failure(name, error)
-
+    print(f"[TEMPO] Tentativas de IA concluídas sem resposta em {time.monotonic() - request_started:.2f}s.")
     print("[IA] Todos os provedores configurados falharam ou estão em espera.")
     return ""
-
 

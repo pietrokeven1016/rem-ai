@@ -82,3 +82,31 @@ Validação após a correção complementar:
 - `python -m unittest discover -s tests -q`: **70 testes aprovados**.
 
 Nenhuma migração SQL ou alteração nos dados do Supabase foi necessária para corrigir este `KeyError`.
+
+## Otimização de latência e recuperação de envio (03/12/2026)
+
+Os logs de execução enviados após o deploy mostraram que os dois bots já recebiam mensagens, consultavam o Gemini e respondiam. A lentidão tinha uma causa concreta no código compartilhado: `call_ai()` mantinha um único `threading.Lock` durante toda a chamada HTTP ao provedor. Como Rem e Ram usam o mesmo módulo `providers.py`, uma chamada lenta de uma personagem bloqueava a outra, mesmo quando eram mensagens independentes.
+
+Correções aplicadas:
+
+1. `providers.py`
+   - O bloqueio global durante a requisição HTTP foi removido.
+   - O lock agora protege somente a leitura/atualização do estado de cooldown.
+   - Rem e Ram podem consultar o Gemini simultaneamente; falha de uma chamada não segura a outra numa fila global.
+   - Foram adicionados tempos por provedor e tempo total da geração para identificar gargalos reais.
+   - A ordem de fallback Gemini → Groq → Cloudflare → OpenRouter e os cooldowns foram preservados.
+
+2. `bot_rem.py` e `bot_ram.py`
+   - Foram adicionados tempos de preparação da memória, geração/contexto e tempo total até a resposta ser enviada.
+   - Se a mensagem original for apagada enquanto a IA está gerando e o Discord retornar `50035 Invalid Form Body / Unknown message`, o bot agora tenta enviar a resposta diretamente no canal, sem referência à mensagem apagada.
+   - A mensagem de erro de contingência também é enviada diretamente ao canal, evitando repetir o mesmo erro de referência.
+
+3. `tests/test_providers_payload.py`
+   - Adicionado teste concorrente com barreira para garantir que duas chamadas de personagens diferentes possam executar o mesmo provedor ao mesmo tempo.
+
+Validação após as otimizações:
+- `python -m compileall -q .`: aprovado.
+- `python -m pytest -q`: **71 testes aprovados + 9 subtestes**.
+- `python -m unittest discover -s tests -q`: **71 testes aprovados**.
+
+Observação: o tempo final ainda depende da latência do Gemini, da conexão com Supabase e do host onde o bot está executando. Os novos logs `[TEMPO]` separam essas etapas para que a próxima execução permita localizar qualquer lentidão restante, em vez de presumir que seja o modelo.

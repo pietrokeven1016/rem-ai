@@ -1,6 +1,27 @@
 """Evento de mensagens da conta Ram. Mantém filtros/estado independentes de Rem."""
 import asyncio
+import time
 import discord
+
+
+async def _send_character_reply(message, content):
+    allowed = discord.AllowedMentions(
+        users=False, roles=False, everyone=False, replied_user=True
+    )
+    try:
+        await message.reply(
+            content, mention_author=True, allowed_mentions=allowed
+        )
+    except discord.HTTPException as error:
+        # A mensagem original pode ter sido apagada enquanto a IA gerava.
+        # Nesse caso, envia no canal sem message_reference em vez de falhar.
+        if getattr(error, "code", None) != 50035:
+            raise
+        print("[DISCORD] Ram: mensagem original indisponível; enviando sem referência.")
+        await message.channel.send(
+            content,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
 
 
 async def handle_ram_message(message, ctx):
@@ -54,6 +75,7 @@ async def handle_ram_message(message, ctx):
     lock = ctx["ram_user_locks"].setdefault(user_id, asyncio.Lock())
     response_sent = False
     stage = "roteamento"
+    request_started = time.monotonic()
 
     async with lock:
         if await ctx["handle_my_promises_command"](message, "ram", ctx["promises"]):
@@ -89,13 +111,16 @@ async def handle_ram_message(message, ctx):
                 for member in message.mentions if not getattr(member, "bot", False)
             ]
             print("[MEMÓRIA] Ram: histórico e dados do usuário registrados; preparando contexto.")
+            print(f"[TEMPO] Ram: preparação de memória={time.monotonic() - request_started:.2f}s.")
             stage = "provedores de IA: geração da resposta"
+            generation_started = time.monotonic()
             async with message.channel.typing():
                 print("[IA] Ram: enviando contexto aos provedores.")
                 answer, use_sticker, ram_note_included, promise_ids = await asyncio.to_thread(
                     ctx["generate_ram_response"], user_id, message.author.display_name,
                     social_targets,
                 )
+            print(f"[TEMPO] Ram: geração/contexto={time.monotonic() - generation_started:.2f}s.")
             if note_for_rem:
                 answer = (f"Hmph. Ram transmitirá seu recado para Rem: “{note_for_rem}”. "
                           "Não é necessário fazer tanto alarde por isso.")
@@ -105,12 +130,10 @@ async def handle_ram_message(message, ctx):
 
             print("[DISCORD] Ram: enviando resposta ao canal.")
             stage = "Discord: envio da resposta"
-            await message.reply(
-                answer[:1900], mention_author=True,
-                allowed_mentions=discord.AllowedMentions(users=False, roles=False, everyone=False, replied_user=True),
-            )
+            await _send_character_reply(message, answer[:1900])
             response_sent = True
             print("[SUCESSO] Ram respondeu ao usuário.")
+            print(f"[TEMPO] Ram: tempo até resposta enviada={time.monotonic() - request_started:.2f}s.")
             stage = "pós-resposta: sticker e persistência do histórico"
             await ctx["send_character_sticker"](message, "ram", use_sticker)
             await asyncio.to_thread(ctx["memory_ram"].save_message, user_id, "assistant", answer)
@@ -139,7 +162,9 @@ async def handle_ram_message(message, ctx):
             )
             if not response_sent:
                 try:
-                    await message.reply("Ram teve um contratempo. Tente novamente daqui a pouco.",
-                                        mention_author=True, allowed_mentions=discord.AllowedMentions.none())
+                    await message.channel.send(
+                        "Ram teve um contratempo. Tente novamente daqui a pouco.",
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
                 except Exception as reply_error:
                     print("Erro ao enviar mensagem de erro da Ram:", str(reply_error)[:180])

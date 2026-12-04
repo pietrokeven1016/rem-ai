@@ -3,6 +3,8 @@ import os
 import sys
 import types as pytypes
 import unittest
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
 
 
@@ -65,6 +67,34 @@ class ProviderPayloadTests(unittest.TestCase):
         self.assertEqual(content[0].role, "model")
         self.assertEqual(content[1].role, "user")
         self.assertEqual(content[1].parts[0]["text"], "atual")
+
+    def test_two_character_requests_do_not_serialize_on_global_provider_lock(self):
+        p = self.providers
+        old = {
+            name: getattr(p, name)
+            for name in ("gemini_client", "groq_client", "openrouter_client", "call_gemini")
+        }
+        barrier = threading.Barrier(2)
+        try:
+            p.gemini_client = object()
+            p.groq_client = None
+            p.openrouter_client = None
+            p.provider_cooldowns["Gemini"] = 0
+
+            def concurrent_gemini(*_args, **_kwargs):
+                barrier.wait(timeout=2)
+                return "resposta simultânea"
+
+            p.call_gemini = concurrent_gemini
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures = [pool.submit(p.call_ai, "system", "user") for _ in range(2)]
+                self.assertEqual([future.result(timeout=3) for future in futures], [
+                    "resposta simultânea", "resposta simultânea"
+                ])
+        finally:
+            for name, value in old.items():
+                setattr(p, name, value)
+            p.provider_cooldowns["Gemini"] = 0
 
     def test_fallback_moves_to_next_configured_provider(self):
         p = self.providers
