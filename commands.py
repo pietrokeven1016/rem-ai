@@ -6,20 +6,6 @@ import re
 import discord
 
 
-def _configured_admin_ids():
-    raw = os.getenv("ADMIN_USER_IDS", "")
-    return {part.strip() for part in raw.split(",") if part.strip().isdigit()}
-
-
-def _is_admin(message):
-    user_id = str(getattr(getattr(message, "author", None), "id", ""))
-    configured = _configured_admin_ids()
-    if configured:
-        return user_id in configured
-    permissions = getattr(message.author, "guild_permissions", None)
-    return bool(permissions and getattr(permissions, "administrator", False))
-
-
 def _target_user_id(message, argument: str = ""):
     mentions = list(getattr(message, "mentions", []) or [])
     for member in mentions:
@@ -35,14 +21,6 @@ async def handle_admin_relations_command(message, rem_memory, ram_memory):
     content = str(message.content or "").strip()
     if not content.lower().startswith("!admin_relacoes"):
         return False
-    if not _is_admin(message):
-        await message.reply(
-            "Esse comando é restrito à administração do servidor.",
-            mention_author=False,
-            allowed_mentions=discord.AllowedMentions.none(),
-        )
-        print(f"[ADMIN] Tentativa não autorizada de !admin_relacoes por {message.author.id}.")
-        return True
     argument = content[len("!admin_relacoes"):].strip()
     target_id, target_name = _target_user_id(message, argument)
     try:
@@ -71,7 +49,7 @@ async def handle_admin_relations_command(message, rem_memory, ram_memory):
                 mention_author=False,
                 allowed_mentions=discord.AllowedMentions.none(),
             )
-        print(f"[ADMIN] Relações consultadas por administrador: alvo={target_id}.")
+        print(f"[RELACOES] Consulta realizada por {message.author.id}: alvo={target_id}.")
     except Exception as error:
         print("[ADMIN] Falha ao consultar relações:", type(error).__name__, str(error)[:200])
         await message.reply("Não consegui consultar os relacionamentos agora.", mention_author=False, allowed_mentions=discord.AllowedMentions.none())

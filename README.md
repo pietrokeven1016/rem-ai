@@ -34,7 +34,6 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `CHANNEL_NAME` — padrão `sala-da-rem`.
 - `TIMEZONE` — padrão `America/Sao_Paulo`.
 - `DIARY_HOUR` — padrão `23` (hora local para gerar diário).
-- `ADMIN_USER_IDS` — IDs separados por vírgula para autorizar o comando administrativo. Se vazio, exige permissão Administrator no Discord.
 - `GEMINI_MODEL` — padrão `gemini-3.1-flash-lite`.
 - `GROQ_MODEL` — padrão `openai/gpt-oss-20b`.
 - `CLOUDFLARE_MODEL` — padrão `@cf/meta/llama-3.1-8b-instruct-fast`.
@@ -63,7 +62,7 @@ Ordem: Gemini → Groq → Cloudflare Workers AI → OpenRouter. Cooldowns locai
 - Figurinhas nativas, cooldown de 3 minutos por personagem.
 - Menções espontâneas, conversas entre as irmãs e intervenções ocasionais.
 - Recados Rem → Ram e Ram → Rem.
-- `!admin_relacoes` com relatório por DM.
+- `!admin_relacoes` disponível para todos os usuários; relatório enviado por DM.
 
 ## Comandos
 
@@ -80,7 +79,7 @@ Ram:
 - `!ram_minhas_promessas`
 
 Admin:
-- `!admin_relacoes [@membro ou ID]`
+- `!admin_relacoes [@membro ou ID]` (disponível para todos; resultado por DM)
 
 O reset de conversa remove apenas o histórico curto da personagem com o autor. A limpeza completa remove os dados pessoais e o relacionamento daquele membro com aquela personagem, além de registros atribuídos que possam ser identificados com segurança.
 

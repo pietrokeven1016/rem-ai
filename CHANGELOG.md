@@ -33,3 +33,7 @@
 - Menções espontâneas.
 - Figurinhas nativas.
 - Organização inicial das personalidades.
+
+## Ajuste de permissões
+- `!admin_relacoes` agora pode ser utilizado por qualquer membro do servidor, sem exigir permissão de administrador ou `ADMIN_USER_IDS`.
+- O relatório continua sendo enviado por mensagem direta ao solicitante, sem publicar pontuações no canal.

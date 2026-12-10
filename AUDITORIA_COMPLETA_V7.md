@@ -19,7 +19,7 @@
 | Figurinhas | Implementado | Envio nativo, IDs próprios, cooldown 180s |
 | Conversa pública das irmãs | Implementado | Aguarda idle, até 20 falas e pode encerrar naturalmente |
 | Conversa privada/intervenções | Implementado com limites | Chance e cooldown globais |
-| `!admin_relacoes` | Implementado | Restrito a IDs/admin; resultado enviado por DM |
+| `!admin_relacoes` | Implementado | Disponível para todos; resultado enviado por DM |
 | Exportação de memórias | Não implementado | Sem painel de exportação |
 | Verificação automática de rumores | Não implementado | Relatos permanecem atribuídos e não verificados |
 | Painel web de administração | Não implementado | Consulta é feita via comando DM |

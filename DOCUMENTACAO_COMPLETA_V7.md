@@ -192,17 +192,6 @@ Hora local a partir da qual o agendador tenta gerar a entrada diária de cada pe
 
 Padrão: `23` (23:00). O valor é limitado entre 0 e 23.
 
-### `ADMIN_USER_IDS`
-
-Lista opcional de IDs de usuários autorizados ao comando administrativo, separados por vírgula.
-
-Exemplo estrutural, sem IDs reais:
-
-```text
-ADMIN_USER_IDS=ID_DO_ADMIN_1,ID_DO_ADMIN_2
-```
-
-Quando a variável tem IDs, somente esses IDs são aceitos. Quando está vazia, o código recorre à permissão `Administrator` do Discord no servidor.
 
 ## 3.6. Variáveis que não existem como configuração externa
 
@@ -938,7 +927,7 @@ Autorização:
 - Se `ADMIN_USER_IDS` estiver configurada, exige que o ID esteja na lista.
 - Se estiver vazia, exige permissão `Administrator` no Discord.
 
-O relatório é enviado por mensagem direta ao administrador. Se a DM estiver bloqueada, o bot informa que não conseguiu entregar o relatório e não publica pontuações no canal.
+O relatório é enviado por mensagem direta à pessoa que executou o comando. Se a DM estiver bloqueada, o bot informa que não conseguiu entregar o relatório e não publica pontuações no canal.
 
 ## 16.4. Diferença entre reset e limpeza completa
 
@@ -1112,7 +1101,7 @@ A existência de uma tabela, helper ou função não significa que o recurso est
 | Status dinâmico | Implementado |
 | Acompanhamento de promessas | Implementado após a migração v7 |
 | Diário privado por irmã | Implementado após a migração v7 |
-| Comando `!admin_relacoes` | Implementado com DM privado |
+| Comando `!admin_relacoes` | Disponível para todos, com DM privado |
 | Painel web administrativo | Não implementado |
 | Verificação automática de veracidade de relatos sociais | Não implementada |
 | Diário de várias entradas ao longo do dia | Não; uma entrada por dia/personagem |
