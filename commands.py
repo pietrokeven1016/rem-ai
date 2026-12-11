@@ -17,10 +17,108 @@ def _target_user_id(message, argument: str = ""):
     return str(message.author.id), str(message.author.display_name)
 
 
+# Somente este ID pode alterar relacionamentos manualmente.
+RELATIONSHIP_ADMIN_ID = "928304614594449459"
+
+_RELATIONSHIP_FIELDS = {
+    "confianca": ("trust_score", "trust_delta", "Confiança"),
+    "afinidade": ("affinity_score", "affinity_delta", "Afinidade"),
+    "irritacao": ("irritation_score", "irritation_delta", "Irritação"),
+    "irritação": ("irritation_score", "irritation_delta", "Irritação"),
+}
+
+
+async def _handle_relationship_adjustment(message, content, rem_memory, ram_memory):
+    """Aplica um delta em uma relação, com autorização estrita por ID."""
+    if not re.match(r"^!admin_relacoes\s+ajustar(?:\s|$)", content, re.IGNORECASE):
+        return False
+
+    if str(getattr(message.author, "id", "")) != RELATIONSHIP_ADMIN_ID:
+        await message.reply(
+            "Você não tem permissão para alterar relacionamentos. Este comando é exclusivo do proprietário.",
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        print(f"[ADMIN RELAÇÕES] Tentativa não autorizada por {getattr(message.author, 'id', 'desconhecido')}.")
+        return True
+
+    pattern = re.compile(
+        r"^!admin_relacoes\s+ajustar\s+(<@!?\d{15,22}>|\d{15,22}|eu|self)\s+"
+        r"(rem|ram)\s+(confianca|confiança|afinidade|irritacao|irritação)\s+([+-]\d{1,3})$",
+        re.IGNORECASE,
+    )
+    match = pattern.fullmatch(content)
+    if not match:
+        await message.reply(
+            "Uso: `!admin_relacoes ajustar @membro rem confianca +20`\n"
+            "Personagem: `rem` ou `ram`. Atributo: `confianca`, `afinidade` ou `irritacao`. "
+            "Use um valor com sinal, como `+15` ou `-10`. Também pode usar `eu` no lugar do membro.",
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        return True
+
+    target_token, character, metric, delta_text = match.groups()
+    if target_token.casefold() in {"eu", "self"}:
+        target_id = str(message.author.id)
+        target_name = str(getattr(message.author, "display_name", "Você"))
+    else:
+        mention_match = re.fullmatch(r"<@!?(\d{15,22})>", target_token)
+        target_id = mention_match.group(1) if mention_match else target_token
+        mentioned_member = next(
+            (member for member in (getattr(message, "mentions", []) or [])
+             if str(getattr(member, "id", "")) == target_id),
+            None,
+        )
+        target_name = str(
+            getattr(mentioned_member, "display_name", target_id)
+        )
+
+    delta = int(delta_text)
+    if delta == 0:
+        await message.reply("O ajuste precisa ser diferente de zero.", mention_author=False)
+        return True
+
+    field, delta_field, label = _RELATIONSHIP_FIELDS[metric.casefold()]
+    memory_module = rem_memory if character.casefold() == "rem" else ram_memory
+    try:
+        current = await __import__("asyncio").to_thread(memory_module.get_relationship, target_id)
+        before = int(current.get(field, 50 if field != "irritation_score" else 0))
+        # O armazenamento central aplica o limite de 0 a 100 e persiste no Supabase.
+        updated = await __import__("asyncio").to_thread(
+            memory_module.update_relationship,
+            target_id,
+            **{delta_field: delta},
+        )
+        after = int(updated.get(field, before))
+        await message.reply(
+            f"**Relacionamento atualizado**\n"
+            f"Personagem: **{character.title()}**\n"
+            f"Membro: **{discord.utils.escape_markdown(target_name)}** (`{target_id}`)\n"
+            f"{label}: `{before}` → `{after}` ({after - before:+d})",
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        print(
+            f"[ADMIN RELAÇÕES] {message.author.id} ajustou {character}/{target_id}: "
+            f"{field} {before}->{after}."
+        )
+    except Exception as error:
+        print(f"[ADMIN RELAÇÕES] Falha ao ajustar: {type(error).__name__}: {str(error)[:200]}")
+        await message.reply(
+            "Não consegui salvar o ajuste no banco de dados. Verifique a conexão com o Supabase e tente novamente.",
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+    return True
+
+
 async def handle_admin_relations_command(message, rem_memory, ram_memory):
     content = str(message.content or "").strip()
     if not content.lower().startswith("!admin_relacoes"):
         return False
+    if await _handle_relationship_adjustment(message, content, rem_memory, ram_memory):
+        return True
     argument = content[len("!admin_relacoes"):].strip()
     target_id, target_name = _target_user_id(message, argument)
     try:

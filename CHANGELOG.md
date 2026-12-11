@@ -37,3 +37,13 @@
 ## Ajuste de permissões
 - `!admin_relacoes` agora pode ser utilizado por qualquer membro do servidor, sem exigir permissão de administrador ou `ADMIN_USER_IDS`.
 - O relatório continua sendo enviado por mensagem direta ao solicitante, sem publicar pontuações no canal.
+
+
+## Atualização — Controle privado de relacionamentos
+
+- Adicionado `!admin_relacoes ajustar` para modificar confiança, afinidade e irritação de Rem ou Ram.
+- Alterações autorizadas exclusivamente para o ID Discord `928304614594449459`.
+- Suporte a qualquer membro por menção/ID e ao próprio administrador usando `eu`.
+- Ajustes incrementais positivos/negativos; persistência usa as funções existentes do Supabase e respeita o intervalo 0–100.
+- A personalidade de cada personagem continua lendo seu próprio relacionamento, então Rem e Ram podem reagir de formas diferentes à mesma pessoa.
+- Adicionados testes automatizados para autorização, ajuste individual, ajuste próprio e limites.

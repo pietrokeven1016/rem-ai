@@ -79,7 +79,11 @@ Ram:
 - `!ram_minhas_promessas`
 
 Admin:
-- `!admin_relacoes [@membro ou ID]` (disponível para todos; resultado por DM)
+- `!admin_relacoes [@membro ou ID]` (consulta; disponível para todos; resultado por DM)
+- `!admin_relacoes ajustar @membro rem confianca +20` (alteração exclusiva do ID `928304614594449459`)
+- Atributos: `confianca`, `afinidade`, `irritacao`; valores com sinal, como `+15` ou `-10`.
+- Personagem: `rem` ou `ram`. Use `eu` no lugar do membro para ajustar seu próprio relacionamento.
+- Os valores são limitados a 0–100 e salvos na tabela individual de cada personagem no Supabase.
 
 O reset de conversa remove apenas o histórico curto da personagem com o autor. A limpeza completa remove os dados pessoais e o relacionamento daquele membro com aquela personagem, além de registros atribuídos que possam ser identificados com segurança.
 
