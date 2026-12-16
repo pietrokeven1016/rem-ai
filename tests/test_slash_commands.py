@@ -264,3 +264,32 @@ def test_no_command_keeps_the_old_bang_prefix():
     slash.register_character_commands(tree, "rem", ctx)
     slash.register_admin_commands(tree, ctx)
     assert not [c.name for c in tree.get_commands() if c.name.startswith("!")]
+
+
+# ---------------------------------------------------------------------
+# Regressão: um cliente só aceita UMA árvore de comandos
+# ---------------------------------------------------------------------
+
+def test_only_one_tree_per_client():
+    """O deploy caiu porque main.py criava duas árvores para o mesmo bot."""
+    import discord
+    client = discord.Client(intents=discord.Intents.none())
+    discord.app_commands.CommandTree(client)
+    try:
+        discord.app_commands.CommandTree(client)
+    except discord.errors.ClientException:
+        return
+    raise AssertionError("discord.py deveria recusar a segunda árvore")
+
+
+def test_rem_tree_holds_character_and_admin_commands():
+    import discord
+    client = discord.Client(intents=discord.Intents.none())
+    tree = discord.app_commands.CommandTree(client)
+    ctx = {"memory": FakeMemory(), "memory_ram": FakeMemory(), "promises": FakePromises()}
+    slash.register_character_commands(tree, "rem", ctx)
+    slash.register_admin_commands(tree, ctx)
+    names = {command.name for command in tree.get_commands()}
+    assert len(names) == 24  # 19 de personagem + 5 de administração
+    assert "admin_relacoes" in names
+    assert "perfil" in names

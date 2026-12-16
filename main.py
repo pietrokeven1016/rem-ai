@@ -87,12 +87,12 @@ def build_discord_intents():
 
 bot = discord.Client(intents=build_discord_intents())
 ram_bot = discord.Client(intents=build_discord_intents())
-# Cada personagem tem sua própria árvore de comandos: quem responde a /perfil
-# no bot da Rem é a Rem. A árvore da administração fica na conta da Rem, para
-# não duplicar os comandos de dono em três contas.
+# Uma árvore de comandos por conta. O discord.py permite UMA só por cliente:
+# criar uma segunda para o mesmo `bot` levanta ClientException. Por isso a Rem
+# usa uma árvore única, que carrega os comandos dela + os de administração.
+# Quem responde a /perfil no bot da Rem é a Rem; no da Ram, a Ram.
 rem_command_tree = discord.app_commands.CommandTree(bot)
 ram_command_tree = discord.app_commands.CommandTree(ram_bot)
-admin_command_tree = discord.app_commands.CommandTree(bot)
 admin_commands_synced = False
 
 # Contexto único passado aos módulos de comandos e serviços.
@@ -117,7 +117,8 @@ def _register_slash_commands():
     shared = _shared_ctx()
     slash.register_character_commands(rem_command_tree, "rem", shared)
     slash.register_character_commands(ram_command_tree, "ram", shared)
-    slash.register_admin_commands(admin_command_tree, shared)
+    # Administração na mesma árvore da Rem: um cliente só aceita uma árvore.
+    slash.register_admin_commands(rem_command_tree, shared)
 
 
 message_counts = {}
@@ -1641,13 +1642,12 @@ async def on_ready():
     print(f"Rem está online como {bot.user}")
     if not admin_commands_synced:
         _register_slash_commands()
-        for tree, label in ((rem_command_tree, "personagem"), (admin_command_tree, "administração")):
-            try:
-                await tree.sync()
-                print(f"[SLASH] Árvore de {label} da Rem sincronizada.")
-            except Exception as error:
-                print(f"[SLASH] Falha ao sincronizar {label} da Rem:",
-                      type(error).__name__, str(error)[:250])
+        try:
+            await rem_command_tree.sync()
+            print("[SLASH] Árvore da Rem sincronizada (comandos + administração).")
+        except Exception as error:
+            print("[SLASH] Falha ao sincronizar a Rem:",
+                  type(error).__name__, str(error)[:250])
         admin_commands_synced = True
     print(
         "[INTENTS] Rem: "
