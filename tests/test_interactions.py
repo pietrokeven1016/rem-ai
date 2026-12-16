@@ -225,3 +225,37 @@ def test_relationship_public_shows_viewer_only_when_asked():
         "rem", {"interaction_count": 3}, "neutras", "Lucas", "Pietro"
     )
     assert "Consultado por Pietro" in seen
+
+
+# ---------------------------------------------------------------------------
+# /fofoca
+# ---------------------------------------------------------------------------
+
+def test_gossip_never_exposes_numbers():
+    for band in ("close", "friendly", "neutral", "strained", "hostile"):
+        text = it.gossip_report(
+            "rem", "Alexandre", {"interaction_count": 12}, band,
+            [{"summary": "Gosta de café"}],
+        )
+        assert "12" in text or "conversa" in text
+        assert "trust" not in text.lower()
+        assert "afinidade" not in text.lower()
+        assert "irritação" not in text.lower()
+
+
+def test_gossip_softens_hostile():
+    text = it.gossip_report("rem", "Alexandre", {}, "hostile", [])
+    assert "prefiro não falar" in text
+    assert "odeio" not in text.lower()
+
+
+def test_gossip_uses_character_voice():
+    rem = it.gossip_report("rem", "Ana", {}, "close", [])
+    ram = it.gossip_report("ram", "Ana", {}, "close", [])
+    assert rem != ram
+    assert "insuportável" in ram
+
+
+def test_gossip_lists_memory():
+    text = it.gossip_report("rem", "Ana", {}, "neutral", [{"summary": "Trabalha de madrugada"}])
+    assert "Trabalha de madrugada" in text

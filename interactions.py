@@ -236,6 +236,50 @@ def gift_reaction(character: str, item: str) -> str:
 COOLDOWN_SECONDS = {"aposta": 600, "carta": 1800}
 
 
+# ---------------------------------------------------------------------------
+# /fofoca
+# ---------------------------------------------------------------------------
+
+def gossip_report(character: str, target_name: str, relationship: dict | None,
+                  band: str, memories=None) -> str:
+    """Comentário sobre outro membro, montado sem IA.
+
+    Regra fixa: só o lado bom ou uma provocação leve. Nunca expor
+    consequência ruim, irritação alta ou algo que envergonhe a pessoa.
+    """
+    label = _label(character)
+    conversas = int((relationship or {}).get("interaction_count") or 0)
+    temas = [
+        str(row.get("summary") or "").strip()
+        for row in (memories or [])
+        if str(row.get("summary") or "").strip()
+    ][:2]
+
+    if band in {"close", "friendly"}:
+        if character == "ram":
+            abertura = f"**{target_name}**? Não é tão insuportável quanto parece."
+        else:
+            abertura = f"**{target_name}** é alguém com quem eu converso com gosto."
+    elif band in {"strained", "hostile"}:
+        abertura = (f"**{target_name}**... prefiro não falar muito. "
+                    "Nem todo mundo combina com todo mundo.")
+    else:
+        if character == "ram":
+            abertura = f"**{target_name}**? Ainda estou decidindo o que acho."
+        else:
+            abertura = f"**{target_name}** ainda é uma pessoa que estou conhecendo."
+
+    lines = [abertura]
+    if temas:
+        lines.append(f"O que eu guardei: {temas[0][:160]}")
+    if conversas:
+        plural = "conversa" if conversas == 1 else "conversas"
+        lines.append(f"_{conversas} {plural} com a {label} até agora._")
+    if band in {"strained", "hostile"}:
+        lines.append("_E é só isso que eu vou dizer._")
+    return "\n".join(lines)
+
+
 def cooldown_remaining(command: str, last_used_at, now: datetime | None = None) -> int:
     """Segundos que faltam para o comando liberar de novo (0 = liberado)."""
     limit = COOLDOWN_SECONDS.get(str(command).casefold())

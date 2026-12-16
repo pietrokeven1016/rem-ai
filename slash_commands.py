@@ -510,6 +510,28 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         text = await _run_ai_command(interaction, ctx, character, "carta", "")
         await interaction.followup.send(text[:1900], ephemeral=False)
 
+    async def fofoca(interaction: discord.Interaction, membro: discord.Member):
+        await interaction.response.defer(ephemeral=False)
+        try:
+            import relationship_engine
+            memory = _memory_for(character, ctx)
+            relationship = await asyncio.to_thread(memory.get_relationship, str(membro.id))
+            band = relationship_engine.relationship_band(relationship)
+            try:
+                memories = await asyncio.to_thread(
+                    memory.get_emotional_memories_layered, character, str(membro.id)
+                )
+            except Exception:
+                memories = []
+            name = getattr(membro, "display_name", str(membro.id))
+            text = interactions.gossip_report(
+                character, name, relationship, band, memories
+            )
+        except Exception as error:
+            print(f"[SLASH] fofoca {character}: {type(error).__name__}")
+            text = "Não consegui comentar agora."
+        await interaction.followup.send(text[:1900], ephemeral=False)
+
     return {
         "resetar_conversa": resetar_conversa,
         "limpar_memoria": limpar_memoria,
@@ -529,7 +551,9 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         "aniversario": aniversario,
         "presente": presente,
         "aposta": aposta,
-        "carta": carta,
+        "fofoca": "Ela comenta outro membro do servidor na frente de todos",
+    "carta": carta,
+        "fofoca": fofoca,
     }
 
 
@@ -580,6 +604,7 @@ DESCRIPTIONS = {
     "presente": "Dá um presente à personagem",
     "aposta": "A personagem dá a opinião dela sobre uma pergunta",
     "carta": "A personagem escreve uma carta curta para você",
+    "fofoca": "Ela comenta outro membro do servidor na frente de todos",
     "resetar_conversa": "Apaga o histórico recente, mantendo memórias permanentes e relação",
     "limpar_memoria": "Inicia a limpeza de tudo o que a personagem sabe sobre você",
     "confirmar_limpeza": "Confirma a limpeza iniciada (vale por 2 minutos)",
@@ -612,6 +637,9 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
     discord.app_commands.describe(
         item="O que você está dando"
     )(callbacks["presente"])
+    discord.app_commands.describe(
+        membro="Quem ela deve comentar"
+    )(callbacks["fofoca"])
     discord.app_commands.describe(
         pergunta="Sobre o que ela deve dar a opinião dela"
     )(callbacks["aposta"])

@@ -7,7 +7,7 @@ import time
 import random
 import re
 import difflib
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 
 import discord
 
@@ -672,6 +672,22 @@ def record_conversation_signals(character, memory_module, user_id, user_name,
     return result
 
 
+def _previous_display_name(memory_module, user_id, current_name):
+    """Nome gravado no banco antes de register_interaction atualizar.
+
+    Serve para a personagem comentar quando alguém troca de apelido.
+    """
+    try:
+        row = memory_module.get_relationship(user_id)
+        antigo = str((row or {}).get("display_name") or "").strip()
+    except Exception:
+        return None
+    atual = str(current_name or "").strip()
+    if not antigo or not atual or antigo == atual:
+        return None
+    return antigo
+
+
 def _safe_relationship(memory_module, user_id):
     try:
         return memory_module.get_relationship(user_id)
@@ -681,7 +697,8 @@ def _safe_relationship(memory_module, user_id):
 
 def build_convivial_context(character, memory_module, user_id, user_name,
                             channel_id, relationship=None,
-                            previous_relationship=None, use_cache=True):
+                            previous_relationship=None, use_cache=True,
+                            previous_name=None):
     """Contexto de convivência: quem está na conversa, emoções, consequências e assuntos.
 
     O resultado fica em cache por 75 s. O relacionamento é passado por fora
@@ -730,6 +747,33 @@ def build_convivial_context(character, memory_module, user_id, user_name,
         print(f"[CONVIVÊNCIA] Falha ao ler membros do canal: {type(error).__name__}")
         channel_members = []
 
+    # Presentes dados a esta personagem: sem isso, /presente some da conversa.
+    try:
+        gifts = memory_module.get_gifts(character, user_id, limit=3)
+    except Exception as error:
+        print(f"[CONVIVÊNCIA] Falha ao ler presentes: {type(error).__name__}")
+        gifts = []
+
+    # Aniversário da própria personagem (2/2 Ram, 4/4 Rem no cânone).
+    days_to_birthday = None
+    try:
+        _month, _day = CHARACTER_BIRTHDAYS.get(str(character).casefold(), (None, None))
+        if _month:
+            days_to_birthday = _days_until(date.today(), _month, _day)
+    except Exception as error:
+        print(f"[CONVIVÊNCIA] Falha ao calcular aniversário: {type(error).__name__}")
+
+    # A irmã já conversou com esta pessoa hoje?
+    talked_to_sister_today = False
+    try:
+        sister_module = memory_ram if str(character).casefold() == "rem" else memory
+        sister_rows = sister_module.get_history(user_id)[-1:]
+        if sister_rows:
+            last = str(sister_rows[0].get("created_at") or "")
+            talked_to_sister_today = last[:10] == date.today().isoformat()
+    except Exception:
+        talked_to_sister_today = False
+
     if relationship is None:
         try:
             relationship = memory_module.get_relationship(user_id)
@@ -766,8 +810,27 @@ def build_convivial_context(character, memory_module, user_id, user_name,
         character, user_id, user_name, channel_rows,
         relationship=relationship, memories=memories, threads=threads,
         consequences=consequences, days_away=days_away,
-        channel_members=channel_members,
+        channel_members=channel_members, gifts=gifts,
+        days_to_birthday=days_to_birthday,
+        talked_to_sister_today=talked_to_sister_today,
+        previous_name=previous_name, current_name=user_name,
     )
+
+
+# Aniversário das personagens no cânone (mês, dia).
+CHARACTER_BIRTHDAYS = {"rem": (2, 2), "ram": (2, 2)}
+
+
+def _days_until(today, month, day):
+    """Dias até o próximo dia/mês, contando hoje como 0."""
+    for year in (today.year, today.year + 1):
+        try:
+            alvo = date(year, int(month), int(day))
+        except ValueError:
+            alvo = date(year, int(month), 28)
+        if alvo >= today:
+            return (alvo - today).days
+    return 0
 
 
 def describe_relationship(relationship):
@@ -1101,7 +1164,9 @@ A figurinha pensativa deve ser usada somente em reflexão, dúvida ou ponderaç�
 
     convivial = build_convivial_context("rem", memory, user_id, person_name,
                                         channel_id, relationship,
-                                        previous_relationship)
+                                        previous_relationship,
+                                        previous_name=_previous_display_name(
+                                            memory, user_id, person_name))
     if convivial:
         system_prompt += "\n\n" + convivial
 
@@ -1843,7 +1908,9 @@ def generate_ram_response(user_id, person_name=None, social_targets=None, channe
     if ram_social:
         system_prompt += "\n\n" + ram_social
     ram_convivial = build_convivial_context("ram", memory_ram, user_id, person_name,
-                                            channel_id, rel, previous_relationship)
+                                            channel_id, rel, previous_relationship,
+                                            previous_name=_previous_display_name(
+                                                memory_ram, user_id, person_name))
     if ram_convivial:
         system_prompt += "\n\n" + ram_convivial
     ram_recent_answers = [row.get("content") for row in (history or []) if row.get("role") == "assistant"][-4:]

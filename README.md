@@ -104,6 +104,7 @@ para os IDs de `ADMIN_USER_IDS`.
 | `/presente <item>` | Dá um presente a ela |
 | `/aposta <pergunta>` | Ela dá a opinião dela sobre uma pergunta |
 | `/carta` | Ela escreve uma carta curta para você |
+| `/fofoca <membro>` | Ela comenta outro membro do servidor, na frente de todos |
 
 `/aposta` e `/carta` gastam uma chamada de IA e têm freio: `/aposta` libera a
 cada 10 minutos por pessoa, `/carta` a cada 30 minutos.
@@ -111,6 +112,12 @@ cada 10 minutos por pessoa, `/carta` a cada 30 minutos.
 `/relacao` mostra apenas a faixa (próximas, desgastadas, hostis…) e o número de
 conversas. Os números de confiança, afinidade e irritação só aparecem no
 `/admin_relacoes`.
+
+**O que ela lembra sozinha:** além dos comandos, o contexto de cada conversa
+inclui os últimos presentes recebidos (`/presente` volta a aparecer na fala
+dela), o aniversário dela (2/2) chegando, a troca de apelido do membro, o fato
+de a irmã ter conversado com a pessoa no mesmo dia e — quando a irritação passa
+de 70 — uma pausa explícita na conversa.
 
 **Quem vê o quê:** todos os comandos de consulta respondem **no canal**, visíveis
 para qualquer membro — inclusive `/relacao`, que aceita o membro que você quiser.

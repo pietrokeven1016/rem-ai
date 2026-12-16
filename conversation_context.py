@@ -279,11 +279,115 @@ def build_return_context(character: str, relationship: dict | None,
         "Reconheça a volta de forma natural, sem cobrança e sem fingir que "
         "foi ontem; não invente o que aconteceu nesse tempo."
     )
+    if str(character).casefold() == "rem":
+        line += (
+            " Rem pode admitir com delicadeza que notou a ausência — por exemplo,"
+            " dizendo que chegou a pensar que a pessoa tinha se cansado dela."
+            " Sem cobrança, sem chantagem, no máximo uma frase."
+        )
+    else:
+        line += (
+            " Ram pode cobrar a ausência com ironia seca, como quem já tinha"
+            " desistido de esperar. Nunca soe carente de verdade: o orgulho"
+            " fica na frente do alívio."
+        )
     if band in {"close", "friendly"}:
         line += " A relação é boa, então pode demonstrar que sentiu falta."
     elif band in {"strained", "hostile"}:
         line += " A relação está desgastada: não trate a volta como reconciliação automática."
     return line
+
+
+def build_gifts_context(character: str, gifts, days_to_birthday: int | None = None) -> str:
+    """Presentes que a pessoa deu: ela deve lembrar deles de vez em quando.
+
+    Sem isso, `/presente` grava numa tabela que ninguém nunca lê.
+    """
+    rows = [row for row in (gifts or []) if str(row.get("item") or "").strip()]
+    name = "Rem" if str(character).casefold() == "rem" else "Ram"
+    lines = []
+    if rows:
+        lines.append(f"PRESENTES QUE ESTA PESSOA JÁ DEU A {name.upper()}:")
+        for row in rows[:3]:
+            item = str(row.get("item") or "").strip()[:60]
+            note = str(row.get("note") or "").strip()[:80]
+            quando = str(row.get("created_at") or "")[:10]
+            trecho = f"- {item}"
+            if quando:
+                trecho += f" (recebido em {quando})"
+            if note:
+                trecho += f" — bilhete: \"{note}\""
+            lines.append(trecho)
+        lines.append(
+            f"{name} pode mencionar UM desses presentes por conta própria, com naturalidade, "
+            "quando couber na conversa — nunca liste todos nem repita o mesmo em toda mensagem. "
+            "Trate como coisa que ela guarda, não como inventário."
+        )
+    if days_to_birthday is not None:
+        if days_to_birthday == 0:
+            lines.append(
+                f"HOJE É O ANIVERSÁRIO DE {name.upper()}. Se a pessoa ainda não deu nada, "
+                "ela pode comentar isso à maneira dela: Rem com delicadeza, Ram com ironia."
+            )
+        elif 0 < days_to_birthday <= 7:
+            lines.append(
+                f"O aniversário de {name} é em {days_to_birthday} dia(s). "
+                "Ela pode dar uma indireta discreta, no máximo uma vez."
+            )
+    return "\n".join(lines)
+
+
+def build_irritation_context(character: str, relationship: dict | None) -> str:
+    """Quando a irritação está alta, a personagem pode recusar conversa."""
+    irritation = int((relationship or {}).get("irritation_score") or 0)
+    if irritation < 70:
+        return ""
+    name = "Rem" if str(character).casefold() == "rem" else "Ram"
+    if str(character).casefold() == "rem":
+        return (
+            f"IMPACIÊNCIA ALTA ({irritation}/100): {name} está magoada e sem paciência. "
+            "Pode dizer com educação que prefere conversar depois, ou responder de forma "
+            "mais curta e direta que o normal. Não finja que está tudo bem; também não "
+            "ataque. Se a pessoa insistir com desrespeito, encerre a conversa com firmeza."
+        )
+    return (
+        f"IMPACIÊNCIA ALTA ({irritation}/100): {name} está sem paciência de verdade. "
+        "Pode recusar a conversa de forma explícita e seca, do tipo 'não estou com "
+        "paciência agora'. Não prolongue, não explique demais e não peça desculpas por isso."
+    )
+
+
+def build_sister_attention_context(character: str, talked_to_sister_today: bool) -> str:
+    """A irmã falou com a mesma pessoa hoje: uma pode cobrar atenção."""
+    if not talked_to_sister_today:
+        return ""
+    if str(character).casefold() == "rem":
+        return (
+            "Atenção: esta pessoa já conversou com Ram hoje. Rem pode notar isso e "
+            "comentar de leve, sem ciúme pesado e sem cobrar explicação."
+        )
+    return (
+        "Atenção: esta pessoa já conversou com Rem hoje. Ram pode alfinetar isso com "
+        "orgulho, como quem não se importa — mesmo se importando um pouco."
+    )
+
+
+def build_nickname_context(character: str, previous_name: str | None,
+                           current_name: str | None) -> str:
+    """A pessoa mudou de nome no servidor: ela pode comentar."""
+    old = str(previous_name or "").strip()
+    new = str(current_name or "").strip()
+    if not old or not new or old == new:
+        return ""
+    if str(character).casefold() == "rem":
+        return (
+            f"MUDANÇA DE NOME: esta pessoa antes aparecia como \"{old}\" e agora é \"{new}\". "
+            "Rem pode comentar isso uma vez, com curiosidade gentil."
+        )
+    return (
+        f"MUDANÇA DE NOME: esta pessoa antes aparecia como \"{old}\" e agora é \"{new}\". "
+        "Ram pode comentar com um alfinete seco, como quem achou a mudança desnecessária."
+    )
 
 
 def build_channel_group_context(character: str, members, current_user_id) -> str:
@@ -383,12 +487,19 @@ def build_threads_context(character: str, threads) -> str:
 def build_conversation_context(character, current_user_id, current_user_name,
                                channel_rows, relationship=None, memories=None,
                                threads=None, consequences=None,
-                               days_away=None, channel_members=None) -> str:
+                               days_away=None, channel_members=None, gifts=None,
+                               days_to_birthday=None,
+                               talked_to_sister_today=False,
+                               previous_name=None, current_name=None) -> str:
     """Junta todos os blocos em um único texto, omitindo o que estiver vazio."""
     blocks = [
         build_presence_context(character, channel_rows, current_user_id, current_user_name),
         build_channel_group_context(character, channel_members, current_user_id),
         build_return_context(character, relationship, days_away),
+        build_irritation_context(character, relationship),
+        build_sister_attention_context(character, talked_to_sister_today),
+        build_nickname_context(character, previous_name, current_name),
+        build_gifts_context(character, gifts, days_to_birthday),
         build_consequences_context(character, consequences, relationship),
         build_emotional_context(character, memories),
         build_threads_context(character, threads),

@@ -232,7 +232,7 @@ def test_character_commands_are_registered():
         "cancelar_limpeza", "sem_mencoes", "aceitar_mencoes",
         "minhas_promessas", "perfil", "diario", "humor", "relacao",
         "consequencias", "assuntos", "timeline", "ranking", "aniversario",
-        "presente", "aposta", "carta",
+        "presente", "aposta", "carta", "fofoca",
     }
 
 
@@ -290,7 +290,7 @@ def test_rem_tree_holds_character_and_admin_commands():
     slash.register_character_commands(tree, "rem", ctx)
     slash.register_admin_commands(tree, ctx)
     names = {command.name for command in tree.get_commands()}
-    assert len(names) == 24  # 19 de personagem + 5 de administração
+    assert len(names) == 25  # 20 de personagem + 5 de administração
     assert "admin_relacoes" in names
     assert "perfil" in names
 

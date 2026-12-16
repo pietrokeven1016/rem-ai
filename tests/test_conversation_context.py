@@ -133,3 +133,73 @@ def test_combined_context_skips_empty_blocks():
         threads=None, consequences=None,
     )
     assert text == ""
+
+
+# ---------------------------------------------------------------------------
+# Presentes, impaciência, apelido e atenção da irmã
+# ---------------------------------------------------------------------------
+
+import conversation_context as cc
+
+
+def test_gifts_context_mentions_last_gift():
+    rows = [{"item": "lenço bordado", "note": "para você", "created_at": "2026-12-10T10:00:00Z"}]
+    text = cc.build_gifts_context("rem", rows)
+    assert "lenço bordado" in text
+    assert "PRESENTES" in text
+    assert "2026-12-10" in text
+
+
+def test_gifts_context_empty_when_no_gifts():
+    assert cc.build_gifts_context("rem", []) == ""
+    assert cc.build_gifts_context("rem", None) == ""
+
+
+def test_gifts_context_birthday_today():
+    text = cc.build_gifts_context("ram", [], days_to_birthday=0)
+    assert "HOJE É O ANIVERSÁRIO" in text
+
+
+def test_gifts_context_birthday_soon():
+    text = cc.build_gifts_context("rem", [], days_to_birthday=3)
+    assert "3 dia(s)" in text
+    text_far = cc.build_gifts_context("rem", [], days_to_birthday=40)
+    assert text_far == ""
+
+
+def test_irritation_context_only_when_high():
+    assert cc.build_irritation_context("rem", {"irritation_score": 30}) == ""
+    text = cc.build_irritation_context("rem", {"irritation_score": 80})
+    assert "IMPACIÊNCIA ALTA" in text
+    ram = cc.build_irritation_context("ram", {"irritation_score": 80})
+    assert "paciência" in ram
+
+
+def test_nickname_context_detects_change():
+    assert cc.build_nickname_context("rem", "Pietro", "Pietro") == ""
+    assert cc.build_nickname_context("rem", None, "Pietro") == ""
+    text = cc.build_nickname_context("rem", "Alexandre", "Pietro")
+    assert "Alexandre" in text and "Pietro" in text
+    ram = cc.build_nickname_context("ram", "Alexandre", "Pietro")
+    assert "Ram" in ram
+
+
+def test_sister_attention_context():
+    assert cc.build_sister_attention_context("rem", False) == ""
+    assert "Ram" in cc.build_sister_attention_context("rem", True)
+    assert "Rem" in cc.build_sister_attention_context("ram", True)
+
+
+def test_return_context_has_character_tone():
+    rem = cc.build_return_context("rem", {"trust_score": 60, "affinity_score": 60}, 9)
+    assert "cansado dela" in rem
+    ram = cc.build_return_context("ram", {"trust_score": 60, "affinity_score": 60}, 9)
+    assert "ironia" in ram
+
+
+def test_build_conversation_context_includes_gifts():
+    text = cc.build_conversation_context(
+        "rem", "1", "Pietro", [], relationship={"trust_score": 50, "affinity_score": 50},
+        gifts=[{"item": "lenço", "created_at": "2026-12-01"}],
+    )
+    assert "lenço" in text
