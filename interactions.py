@@ -308,6 +308,170 @@ def _echidna_observation(target_name: str, band: str, temas, conversas: int) -> 
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------------------
+# Comandos exclusivos da Echidna
+# ---------------------------------------------------------------------------
+
+# O que ela observa muda com a hora do dia, mas não é agenda: é o que ela
+# estava fazendo quando você chegou.
+_ECHIDNA_LAB_NOTES = {
+    "manha": (
+        "Ainda estou acordando. Isso não é uma boa notícia para quem quer "
+        "conversar comigo agora.",
+        "Meu corpo tem pressão baixa. Minha alma, aparentemente, também.",
+        "Já acordei. Já me arrependi. Prossiga.",
+    ),
+    "tarde": (
+        "Estava no laboratório. Não vou dizer o que estava fazendo, mas o "
+        "cheiro demora a sair.",
+        "Serve chá? Não sei se está bom. Não sei se está alguma coisa.",
+        "Você chegou num intervalo entre duas coisas que eu não vou explicar.",
+    ),
+    "noite": (
+        "A esta hora o Castelo dos Sonhos fica quieto. Prefiro assim.",
+        "Estava lendo. Você não vai acreditar no que estava escrito.",
+        "A noite é o melhor horário para pensar em coisas que não têm resposta.",
+    ),
+    "madrugada": (
+        "Não durmo. Nunca soube direito como se faz.",
+        "Você está acordado a esta hora. Isso me interessa mais que o motivo.",
+        "A madrugada é comprida. Fique, se quiser.",
+    ),
+}
+
+
+def _echidna_period(now=None) -> str:
+    hour = (now or datetime.now()).hour
+    if 5 <= hour < 12:
+        return "manha"
+    if 12 <= hour < 18:
+        return "tarde"
+    if 18 <= hour < 24:
+        return "noite"
+    return "madrugada"
+
+
+def echidna_lab(now=None, chooser=None) -> str:
+    """`/laboratorio` — onde ela está e o que estava fazendo. Sem números."""
+    period = _echidna_period(now)
+    note = chooser(_ECHIDNA_LAB_NOTES[period]) if chooser else _ECHIDNA_LAB_NOTES[period][0]
+    return f"**O laboratório de Echidna**\n\n{note}\n\n_O que você trouxe para eu examinar?_"
+
+
+# Termos que a Echidna sabe explicar sem consultar nada. Só o que é dela.
+ECHIDNA_TERMS = {
+    "autoridade": (
+        "Autoridade não é magia. Magia é pedir ao mundo que obedeça a uma regra. "
+        "Autoridade é quando a regra passa a existir porque você está ali. É por "
+        "isso que ninguém consegue copiar a de outra pessoa."
+    ),
+    "fator": (
+        "O Fator é o que escolhe. Você não escolhe o Fator — ele decide se você "
+        "serve. Eu fui a exceção: nasci bruxa, e mesmo assim ele me quis depois. "
+        "Custou algo que eu não vou nomear."
+    ),
+    "transferencia": (
+        "Transferência de alma. Escrever a própria alma por cima da de outro. "
+        "Exige parentesco de sangue, quase sempre. Eu criei a técnica e não "
+        "consegui terminá-la antes de morrer. Roswaal terminou por mim."
+    ),
+    "ryuzu": (
+        "As cópias de Ryuzu foram um experimento sobre imortalidade. Deram certo "
+        "como técnica e errado como tudo o mais. Prefiro não detalhar."
+    ),
+    "beatrice": (
+        "Eu a criei. Dei a ela uma biblioteca, um livro e uma tarefa. O livro "
+        "parou de responder e a tarefa continuou. Você quer que eu diga que isso "
+        "foi um erro? Seria conveniente. Não é o que eu penso."
+    ),
+    "puck": (
+        "O primeiro espírito artificial que eu fiz. Fogo, e uma disposição "
+        "irritantemente doce. Não sei o que ele se tornou depois de mim."
+    ),
+    "eridna": (
+        "Uma imitação minha, feita por mim. Ela fala como eu e pensa quase como "
+        "eu. Quase. Não me confunda com ela — nem ela comigo."
+    ),
+    "omega": (
+        "O corpo de Ryuzu Shima, com a minha alma dentro e as outras bruxas numa "
+        "pedra. Não é ressurreição. É continuação, e continuação é outra coisa."
+    ),
+    "santuario": (
+        "O lugar que eu construí para caber gente que não cabia em mais lugar "
+        "nenhum. A barreira era para proteger. Barreira que protege também prende. "
+        "Eu sabia disso."
+    ),
+    "castelo": (
+        "O Castelo dos Sonhos não é um lugar. É um espaço fora do mundo, feito "
+        "com arte de sonho. Aqui a morte não cobra o preço que cobra lá fora. "
+        "Quase nunca."
+    ),
+    "livro": (
+        "O Livro da Sabedoria. Uma cópia imperfeita do que eu consigo fazer. "
+        "Mostra o que você deseja ver, não tudo. A da Beatrice ficou em branco "
+        "no fim. Isso diz mais sobre o livro do que sobre ela."
+    ),
+    "contrato": (
+        "Eu ofereci orientação a Subaru para acompanhar as possibilidades do "
+        "Retorno pela Morte. Era ajuda real. Era interesse real. As duas coisas "
+        "ao mesmo tempo, e ele percebeu isso antes de mim."
+    ),
+    "retorno": (
+        "Não vou confirmar nem negar o que você acabou de insinuar. Digamos que "
+        "existe um poder que transforma erro em informação, e que isso é a coisa "
+        "mais interessante que já passou por aqui."
+    ),
+    "miasma": (
+        "O que sai de mim sem permissão. As pessoas vomitam, outras morrem. Não é "
+        "crueldade, é consequência. Aqui dentro isso não acontece. Aproveite."
+    ),
+    "bruxas": (
+        "Satella, Minerva, Sekhmet, Daphne, Typhon, Carmilla e eu. Seis pecados "
+        "que o mundo prefere lembrar como monstros. Nenhuma de nós era só isso."
+    ),
+}
+
+ECHIDNA_TERM_ALIASES = {
+    "autoridades": "autoridade",
+    "fatores": "fator",
+    "fator de bruxa": "fator",
+    "transferência": "transferencia",
+    "transferencia de alma": "transferencia",
+    "cópias de ryuzu": "ryuzu",
+    "copias de ryuzu": "ryuzu",
+    "ryuzu meyer": "ryuzu",
+    "biblioteca proibida": "livro",
+    "livro da sabedoria": "livro",
+    "castelo dos sonhos": "castelo",
+    "retorno pela morte": "retorno",
+    "bruxa": "bruxas",
+    "bruxas do pecado": "bruxas",
+}
+
+
+def echidna_explain(term: str) -> str:
+    """`/explicar` — o que a Echidna sabe sobre um assunto dela. Sem IA."""
+    raw = str(term or "").strip().casefold()
+    if not raw:
+        return "Escolha um termo. Eu não adivinho o que você quer saber."
+    key = ECHIDNA_TERM_ALIASES.get(raw, raw)
+    if key not in ECHIDNA_TERMS:
+        return (
+            f"**{term}** não está no que eu me proponho a explicar aqui. "
+            "Pergunte no canal e eu penso no caso."
+        )
+    return f"**{term.title()}**\n\n{ECHIDNA_TERMS[key]}"
+
+
+def echidna_explain_choices():
+    """Lista de termos para o autocomplete do `/explicar`."""
+    return sorted({k.title() for k in ECHIDNA_TERMS} | {
+        "Autoridade", "Fator de Bruxa", "Transferência de Alma",
+        "Livro da Sabedoria", "Castelo dos Sonhos", "Retorno pela Morte",
+        "Cópias de Ryuzu", "Miasma",
+    })
+
+
 def cooldown_remaining(command: str, last_used_at, now: datetime | None = None) -> int:
     """Segundos que faltam para o comando liberar de novo (0 = liberado)."""
     limit = COOLDOWN_SECONDS.get(str(command).casefold())

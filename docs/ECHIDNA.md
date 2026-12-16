@@ -180,7 +180,17 @@ não limitação técnica.
 
 ## 8. Conhecimento até o arco 6
 
-Ela sabe os arcos 5 e 6 e fala deles normalmente, sem aviso prévio.
+Ela sabe os arcos 5 e 6 e fala deles normalmente, sem aviso prévio. O único
+limite duro é o **depois** do arco 6: aí `echidna_post_arc6_guard()` entra e
+manda ela reconhecer a lacuna, sem inventar nada.
+
+### O que fica em aberto de propósito
+
+O dossiê lista os mistérios que a obra não resolveu até o arco 6 — por que os
+pais a tiveram, o que houve entre ela e Satella, a razão completa do desprezo
+por Emilia, o alcance real da Autoridade, o que Omega reserva. O prompt proíbe
+inventar resposta definitiva: ela diz que é uma lacuna, e que a lacuna a
+incomoda mais do que a resposta poderia.
 
 O bloco `ECHIDNA_KNOWLEDGE` só entra no prompt quando a pergunta pede lore
 (bruxas, magia, Priestella, Plêiades, arco…). Isso economiza contexto e evita

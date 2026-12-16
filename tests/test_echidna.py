@@ -274,3 +274,100 @@ def test_personality_keeps_the_beatrice_wound():
 
 def test_never_calls_the_sisters_her_own():
     assert "nunca as chame de irmãs" in cv.ECHIDNA_PERSONALITY.casefold()
+
+
+# ---------------------------------------------------------------------------
+# Limite duro: nada depois do arco 6
+# ---------------------------------------------------------------------------
+
+def test_post_arc6_guard_triggers_on_later_material():
+    assert cv.echidna_post_arc6_guard("o que acontece no arco 7?")
+    assert cv.echidna_post_arc6_guard("quem é o Vincent Vollachia?")
+    assert cv.echidna_post_arc6_guard("como termina re:zero?")
+
+
+def test_post_arc6_guard_stays_quiet_inside_the_limit():
+    assert cv.echidna_post_arc6_guard("me conta do santuário") == ""
+    assert cv.echidna_post_arc6_guard("quem é a Shaula?") == ""
+    assert cv.echidna_post_arc6_guard("bom dia") == ""
+
+
+def test_post_arc6_guard_forbids_inventing():
+    guard = cv.echidna_post_arc6_guard("arco 8").casefold()
+    assert "nunca invente" in guard
+
+
+def test_she_knows_return_by_death_but_does_not_spread_it():
+    """Ela conversou com Subaru sobre isso; não é ignorância, é discrição."""
+    personality = cv.ECHIDNA_PERSONALITY.casefold()
+    assert "conhece o retorno pela morte" in personality
+    assert "não o divulga" in personality
+
+
+def test_unresolved_mysteries_are_kept_open():
+    personality = cv.ECHIDNA_PERSONALITY.casefold()
+    assert "não invente resposta definitiva" in personality
+    assert "satella" in personality
+
+
+def test_omega_and_eridna_are_not_the_same_person():
+    personality = cv.ECHIDNA_PERSONALITY.casefold()
+    assert "omega" in personality
+    assert "eridna" in personality
+    assert "não é o seu corpo original" in personality
+
+
+# ---------------------------------------------------------------------------
+# Comandos exclusivos: /laboratorio e /explicar
+# ---------------------------------------------------------------------------
+
+def test_lab_command_returns_something_at_every_hour():
+    import datetime as dt
+    import interactions as it
+    for hour in (0, 6, 13, 20, 23):
+        text = it.echidna_lab(now=dt.datetime(2026, 1, 1, hour, 0))
+        assert "laboratório" in text.casefold()
+
+
+def test_lab_command_never_shows_numbers():
+    import interactions as it
+    text = it.echidna_lab()
+    assert not any(ch.isdigit() for ch in text.split("Echidna")[0])
+
+
+def test_explain_answers_known_terms():
+    import interactions as it
+    for term in ("autoridade", "fator", "beatrice", "omega", "miasma"):
+        text = it.echidna_explain(term)
+        assert "não está no que eu me proponho" not in text
+
+
+def test_explain_accepts_aliases():
+    """O alias resolve para o mesmo verbete (o título mostra o termo digitado)."""
+    import interactions as it
+    assert "não está no que eu me proponho" not in it.echidna_explain("castelo dos sonhos")
+    assert "não está no que eu me proponho" not in it.echidna_explain("retorno pela morte")
+    corpo_a = it.echidna_explain("castelo dos sonhos").split("\n\n", 1)[1]
+    corpo_b = it.echidna_explain("castelo").split("\n\n", 1)[1]
+    assert corpo_a == corpo_b
+
+
+def test_explain_refuses_unknown_terms_without_inventing():
+    import interactions as it
+    text = it.echidna_explain("copa do mundo")
+    assert "não está no que eu me proponho" in text
+
+
+def test_explain_choices_are_offered():
+    import interactions as it
+    choices = it.echidna_explain_choices()
+    assert "Autoridade" in choices
+    assert len(choices) > 10
+
+
+def test_only_echidna_gets_the_exclusive_commands():
+    import slash_commands as sc
+    for character in ("rem", "ram"):
+        names = set(sc._build_character_commands(character, {}))
+        assert "laboratorio" not in names
+        assert "explicar" not in names

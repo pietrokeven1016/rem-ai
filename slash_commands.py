@@ -539,7 +539,18 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             text = "Não consegui comentar agora."
         await interaction.followup.send(text[:1900], ephemeral=False)
 
-    return {
+    async def laboratorio(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=False)
+        await interaction.followup.send(interactions.echidna_lab()[:1900])
+
+    async def explicar(interaction: discord.Interaction, termo: str):
+        await interaction.response.defer(ephemeral=False)
+        await interaction.followup.send(
+            interactions.echidna_explain(termo)[:1900],
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+    callbacks = {
         "resetar_conversa": resetar_conversa,
         "limpar_memoria": limpar_memoria,
         "confirmar_limpeza": confirmar_limpeza,
@@ -558,10 +569,14 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         "aniversario": aniversario,
         "presente": presente,
         "aposta": aposta,
-        "fofoca": "Ela comenta outro membro do servidor na frente de todos",
-    "carta": carta,
+        "carta": carta,
         "fofoca": fofoca,
     }
+    if str(character).casefold() == "echidna":
+        # Exclusivos dela: o laboratório e o glossário.
+        callbacks["laboratorio"] = laboratorio
+        callbacks["explicar"] = explicar
+    return callbacks
 
 
 def _profile_text(character: str, user_id: str, memory_module) -> str:
@@ -612,6 +627,8 @@ DESCRIPTIONS = {
     "aposta": "A personagem dá a opinião dela sobre uma pergunta",
     "carta": "A personagem escreve uma carta curta para você",
     "fofoca": "Ela comenta outro membro do servidor na frente de todos",
+    "laboratorio": "Onde a Echidna está e o que ela estava fazendo",
+    "explicar": "A Echidna explica um conceito do mundo dela",
     "resetar_conversa": "Apaga o histórico recente, mantendo memórias permanentes e relação",
     "limpar_memoria": "Inicia a limpeza de tudo o que a personagem sabe sobre você",
     "confirmar_limpeza": "Confirma a limpeza iniciada (vale por 2 minutos)",
@@ -650,6 +667,20 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
     discord.app_commands.describe(
         pergunta="Sobre o que ela deve dar a opinião dela"
     )(callbacks["aposta"])
+
+    if "explicar" in callbacks:
+        async def _terms(current: discord.Interaction, text: str):
+            text = (text or "").casefold()
+            return [
+                discord.app_commands.Choice(name=term, value=term)
+                for term in interactions.echidna_explain_choices()
+                if text in term.casefold()
+            ][:25]
+
+        discord.app_commands.describe(
+            termo="O que você quer que ela explique"
+        )(callbacks["explicar"])
+        discord.app_commands.autocomplete(termo=_terms)(callbacks["explicar"])
 
     print(f"[SLASH] {len(callbacks)} comandos registrados para {label}.")
 
