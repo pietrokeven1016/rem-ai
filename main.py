@@ -11,6 +11,17 @@ from datetime import datetime, timezone, timedelta
 
 import discord
 
+# Carrega o `.env` ANTES de importar memory/memory_ram: eles leem
+# os.environ no momento do import e quebram com KeyError se o arquivo
+# ainda não tiver sido lido. No FadeHost as variáveis já vêm do painel,
+# então load_dotenv() não acha `.env` e não faz nada.
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:
+    pass
+
 import memory
 import memory_ram
 from character_voice import (
