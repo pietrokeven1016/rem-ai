@@ -239,6 +239,74 @@ def lore_search(query: str, max_chars: int = 900) -> str:
     return result
 
 
+# ---------------------------------------------------------------------------
+# Quando vale a pena procurar
+# ---------------------------------------------------------------------------
+
+# Aberturas que fazem de uma mensagem uma pergunta, mesmo sem "?".
+QUESTION_STARTERS = (
+    "quem", "que", "o que", "qual", "quais", "quando", "onde", "como",
+    "por que", "porque", "porquê", "quanto", "quantos", "quantas",
+    "me conta", "me fala", "me explica", "me diz", "fala sobre",
+    "fala da", "fala do", "conta sobre", "conta da", "conta do",
+    "explica", "explicar", "descreve", "descreva",
+    "voce sabe", "você sabe", "tu sabe", "sabe se", "sabe quem",
+    "tem como", "da para", "dá para", "sera que", "será que",
+    "alguem sabe", "alguém sabe",
+)
+
+# Termos de Re:Zero que pedem busca mesmo quando a frase não é pergunta.
+# Só entram nomes e conceitos do mundo dela.
+LORE_TERMS = (
+    "echidna", "satella", "emilia", "subaru", "beatrice", "beatriz",
+    "roswaal", "puck", "shaula", "ryuzu", "eridna", "omega",
+    "rem", "ram", "otto", "julius", "felt", "priscilla", "anastasia",
+    "crusch", "wilhelm", "regulus", "sirius", "capella", "ley",
+    "gluttony", "gula", "greed", "ganancia", "ganância", "inveja",
+    "ira", "luxuria", "luxúria", "preguica", "preguiça", "orgulho",
+    "melancolia", "vaidade",
+    "bruxa", "bruxas", "bruxo", "fator de bruxa", "autoridade",
+    "santuario", "santuário", "castelo dos sonhos", "tumulo", "túmulo",
+    "livro da sabedoria", "biblioteca proibida", "miasma",
+    "retorno pela morte", "priestella", "pleiades", "plêiades",
+    "lugunica", "lugnica", "kararagi", "gusteko", "volakia",
+    "re:zero", "rezero", "arco",
+)
+
+
+def is_question(message: str) -> bool:
+    """A mensagem pede uma informação?
+
+    A busca custa rede e tempo, e um texto de wiki fora de hora contamina a
+    resposta: ela pode falar de um personagem que ninguém citou. Então só
+    procuramos quando a mensagem é claramente uma pergunta.
+    """
+    text = str(message or "").strip()
+    if not text:
+        return False
+    low = text.casefold()
+
+    # Interrogação é o sinal mais forte, em qualquer posição.
+    if "?" in low or "¿" in low:
+        return True
+
+    # Abertura interrogativa ("quem é...", "me conta do...", "será que...").
+    limpo = re.sub(r"^[^\wÀ-ÿ]+", "", low)
+    if any(limpo.startswith(inicio) for inicio in QUESTION_STARTERS):
+        return True
+
+    # Termo do mundo dela junto com um verbo de pedido de informação.
+    tem_lore = any(term in low for term in LORE_TERMS)
+    pede_info = any(
+        verbo in low for verbo in (
+            "quem", "o que", "qual", "como", "onde", "quando",
+            "me conta", "me fala", "me explica", "sabe", "existe",
+            "historia", "história", "passado", "poder", "poderes",
+        )
+    )
+    return tem_lore and pede_info
+
+
 def clear_cache() -> None:
     with _cache_lock:
         _cache.clear()

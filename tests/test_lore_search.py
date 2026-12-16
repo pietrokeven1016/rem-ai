@@ -121,3 +121,42 @@ def test_search_prompt_is_empty_without_material():
     import character_voice as cv
     assert cv.echidna_search_prompt("") == ""
     assert cv.echidna_search_prompt("   ") == ""
+
+
+# ---------------------------------------------------------------------------
+# Só pergunta dispara busca
+# ---------------------------------------------------------------------------
+
+def test_real_questions_trigger_a_search():
+    for msg in (
+        "quem é a Shaula?",
+        "me conta do Santuário",
+        "o que é a Autoridade",
+        "Beatriz existe?",
+        "fala sobre a Echidna",
+        "será que a Rem gosta dele",
+        "explica o Livro da Sabedoria",
+    ):
+        assert ls.is_question(msg), msg
+
+
+def test_small_talk_does_not_trigger_a_search():
+    for msg in (
+        "oi", "kkkk", "bom dia Echidna", "tudo certo por aí",
+        "a Shaula é legal", "eu gosto de chá", "", "   ",
+    ):
+        assert not ls.is_question(msg), msg
+
+
+def test_question_mark_alone_is_enough():
+    assert ls.is_question("e aí?")
+
+
+def test_lore_term_plus_request_counts_as_question():
+    assert ls.is_question("me fala da beatrice")
+    assert ls.is_question("sabe quem é o puck")
+
+
+def test_lore_term_alone_is_not_a_question():
+    """Falar de um personagem não é pedir informação sobre ele."""
+    assert not ls.is_question("a beatrice é chata")

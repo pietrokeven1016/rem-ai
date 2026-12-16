@@ -198,9 +198,15 @@ não cede.
 
 ### A busca na wiki
 
-`lore_search.py` consulta a Fandom em toda pergunta (exceto quando a trava pós-
-arco 6 já disparou) e injeta o texto no prompt como **material consultado**, com
-instrução explícita de que não é a fala dela.
+`lore_search.py` consulta a Fandom **só quando a mensagem é pergunta** e injeta
+o texto no prompt como **material consultado**, com instrução explícita de que
+não é a fala dela.
+
+O que conta como pergunta: tem interrogação, ou abre com "quem/o que/qual/como/
+onde/quando/me conta/fala sobre/será que", ou cita um termo de Re:Zero junto com
+um verbo de pedido de informação. "Oi", "kkkk" e "bom dia Echidna" não buscam —
+gastariam rede e poderiam trazer um artigo que ninguém citou, contaminando a
+resposta.
 
 O filtro é o ponto crítico. O artigo da Echidna na Fandom abre assim:
 

@@ -2019,9 +2019,11 @@ def generate_echidna_response(user_id, person_name=None, social_targets=None,
     post_arc6 = echidna_post_arc6_guard(latest_message)
     if post_arc6:
         system_prompt += "\n\n" + post_arc6
-    else:
-        # Sem trava: vale a pena procurar o texto real da wiki, já filtrado
-        # pelo arco 6, para não depender da memória do modelo.
+    elif lore_search.is_question(latest_message):
+        # Sem trava e é pergunta: vale procurar o texto real da wiki, já
+        # filtrado pelo arco 6, para não depender da memória do modelo.
+        # Conversa solta não busca: gastaria rede e poderia contaminar a
+        # resposta com um artigo que ninguém citou.
         try:
             achado = lore_search.lore_search(latest_message)
         except Exception as error:
