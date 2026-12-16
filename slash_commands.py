@@ -619,12 +619,76 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         await interaction.followup.send(texto[:1900], ephemeral=False)
 
     async def conselho(interaction: discord.Interaction,
-                       pergunta: str = "", tema: str = ""):
-        """As bruxas respondem e a Echidna dá o veredito dela."""
+                       bruxa: str = "", pergunta: str = ""):
+        """Consulta uma bruxa: ela responde pela IA, no formato 'Nome: fala'."""
         await interaction.response.defer(ephemeral=False)
         import echidna_lore
-        texto = echidna_lore.council(pergunta, tema)
-        await interaction.followup.send(texto[:1900], ephemeral=False)
+
+        escolhida = echidna_lore.resolve_witch(bruxa)
+        if not escolhida:
+            opcoes = ", ".join(echidna_lore.witch_choices())
+            await interaction.followup.send(
+                f"Essa não é uma das bruxas que eu conheço. Tente: {opcoes}.",
+                ephemeral=False,
+            )
+            return
+        if not str(pergunta or "").strip():
+            await interaction.followup.send(
+                "Faça uma pergunta de verdade. Elas não gostam de ser convocadas "
+                "para nada.",
+                ephemeral=False,
+            )
+            return
+
+        # Freio próprio por pessoa e por bruxa: são seis, e cada uma gasta IA.
+        memory = _memory_for(character, ctx)
+        user_id = str(interaction.user.id)
+        comando = f"conselho_{escolhida}"
+        try:
+            restante = await asyncio.to_thread(
+                memory.get_command_cooldown, user_id, comando, character
+            )
+        except Exception:
+            restante = 0
+        if restante > 0:
+            await interaction.followup.send(
+                f"{echidna_lore.WITCHES[escolhida]['name']} ainda não quer falar "
+                f"com você. Volte em **{restante // 60}min {restante % 60}s**.",
+                ephemeral=False,
+            )
+            return
+
+        from providers import call_ai
+        try:
+            resposta = await asyncio.to_thread(
+                call_ai,
+                echidna_lore.witch_persona(escolhida),
+                echidna_lore.witch_prompt(
+                    escolhida, pergunta, _display(interaction.user)
+                ),
+                0.9,
+                260,
+            )
+        except Exception as error:
+            print(f"[CONSELHO] {escolhida} falhou: {type(error).__name__}")
+            resposta = ""
+
+        if not resposta:
+            await interaction.followup.send(
+                "Nenhuma delas respondeu agora. O Castelo está longe hoje.",
+                ephemeral=False,
+            )
+            return
+
+        try:
+            await asyncio.to_thread(memory.mark_command_used, user_id, comando, character)
+        except Exception:
+            pass
+
+        await interaction.followup.send(
+            echidna_lore.format_witch_reply(escolhida, resposta)[:1900],
+            ephemeral=False,
+        )
 
     async def observacoes(interaction: discord.Interaction):
         """O que ela já concluiu sobre você."""
@@ -714,7 +778,7 @@ DESCRIPTIONS = {
     "explicar": "A Echidna explica um conceito do mundo dela",
     "experimento": "As perguntas que a Echidna fez e o que você respondeu",
     "observacoes": "O que a Echidna já concluiu sobre você",
-    "conselho": "As outras bruxas respondem e a Echidna dá o veredito",
+    "conselho": "Consulta uma das outras bruxas — ela responde por si mesma",
     "resetar_conversa": "Apaga o histórico recente, mantendo memórias permanentes e relação",
     "limpar_memoria": "Inicia a limpeza de tudo o que a personagem sabe sobre você",
     "confirmar_limpeza": "Confirma a limpeza iniciada (vale por 2 minutos)",
@@ -755,10 +819,21 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
     )(callbacks["aposta"])
 
     if "conselho" in callbacks:
+        async def _witches(current: discord.Interaction, text: str):
+            import echidna_lore
+            texto = (text or "").casefold()
+            return [
+                discord.app_commands.Choice(name=name, value=name)
+                for name in echidna_lore.witch_choices()
+                if texto in name.casefold()
+            ][:25]
+
         discord.app_commands.describe(
-            pergunta="O que você quer que elas julguem",
-            tema="Sobre o que é (amor, medo, morte, poder)",
+            bruxa="Qual bruxa você quer consultar",
+            pergunta="O que você quer perguntar a ela",
         )(callbacks["conselho"])
+        discord.app_commands.autocomplete(bruxa=_witches)(callbacks["conselho"])
+
     if "carta" in callbacks:
         discord.app_commands.describe(
             tema="Do que a carta trata (opcional)"

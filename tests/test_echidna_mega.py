@@ -296,3 +296,74 @@ def test_plain_greeting_to_another_person_is_not():
         content = "e aí Joao, tudo certo"
 
     assert be._is_talking_about_someone(Msg(), {}) is False
+
+
+# ---------------------------------------------------------------------------
+# /conselho: consultar uma bruxa pelo nome, com resposta de IA
+# ---------------------------------------------------------------------------
+
+def test_every_witch_can_be_resolved_by_name():
+    for witch in el.WITCH_ORDER:
+        assert el.resolve_witch(el.WITCHES[witch]["name"]) == witch
+
+
+def test_witch_aliases_work():
+    assert el.resolve_witch("inveja") == "satella"
+    assert el.resolve_witch("Satella") == "satella"
+    assert el.resolve_witch("dafne") == "daphne"
+    assert el.resolve_witch("preguiça") == "sekhmet"
+    assert el.resolve_witch("luxuria") == "carmilla"
+
+
+def test_unknown_witch_resolves_to_nothing():
+    assert el.resolve_witch("zeus") == ""
+    assert el.resolve_witch("") == ""
+
+
+def test_reply_is_prefixed_with_her_name():
+    """Formato pedido: 'Satella: ...' antes da resposta."""
+    texto = el.format_witch_reply("satella", "Eu não sou malvada.")
+    assert texto.startswith("**Satella:**")
+    assert "Eu não sou malvada." in texto
+
+
+def test_reply_prefix_uses_the_display_name_not_the_key():
+    texto = el.format_witch_reply("sekhmet", "Tanto faz.")
+    assert "**Sekhmet:**" in texto
+    assert "**sekhmet:**" not in texto
+
+
+def test_witch_persona_forbids_imitating_echidna():
+    """Se ela soasse como a Echidna, consultar seis bruxas seria a mesma coisa."""
+    persona = el.witch_persona("minerva").casefold()
+    assert "você não é a echidna" in persona
+    assert "arco 6" in persona
+
+
+def test_witch_persona_carries_her_own_voice():
+    assert "grita" in el.witch_persona("minerva").casefold() or \
+           "indignada" in el.witch_persona("minerva").casefold()
+    assert "terceira pessoa" in el.witch_persona("daphne").casefold()
+
+
+def test_witch_prompt_includes_the_question_and_the_asker():
+    texto = el.witch_prompt("satella", "você é uma bruxa malvada?", "Pietro")
+    assert "Pietro perguntou" in texto
+    assert "você é uma bruxa malvada?" in texto
+    assert "Satella" in texto
+
+
+def test_witch_prompt_without_asker():
+    texto = el.witch_prompt("daphne", "o que é fome?")
+    assert "alguém perguntou" in texto
+
+
+def test_witch_persona_of_unknown_witch_is_empty():
+    assert el.witch_persona("zeus") == ""
+    assert el.witch_prompt("zeus", "oi") == ""
+    assert el.format_witch_reply("zeus", "oi") == ""
+
+
+def test_witch_choices_lists_all_six():
+    assert len(el.witch_choices()) == 6
+    assert "Satella" in el.witch_choices()

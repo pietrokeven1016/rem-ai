@@ -21,7 +21,7 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `echidna_lore.py` — as outras bruxas, a atmosfera do Castelo, o chá, as cartas e as omissões da Echidna (texto pronto, sem IA).
 - `lore_search.py` — busca na wiki de Re:Zero, filtrada pelo arco 6.
 - `routing.py` — roteamento de chamadas à Ram e à Echidna.
-- `tests/` — 348 testes locais (pytest ou unittest).
+- `tests/` — 359 testes locais (pytest ou unittest).
 - `supabase/` — esquema e migrações do banco, versionados.
 
 ## Variáveis obrigatórias
@@ -115,7 +115,7 @@ para os IDs de `ADMIN_USER_IDS`.
 | `/carta <tema>` | *(só Echidna)* Uma carta dela — termina em "E." |
 | `/observacoes` | *(só Echidna)* O que ela já concluiu sobre você |
 | `/experimento` | *(só Echidna)* As perguntas que ela fez e o que você respondeu |
-| `/conselho <pergunta> <tema>` | *(só Echidna)* As seis bruxas respondem e ela dá o veredito |
+| `/conselho <bruxa> <pergunta>` | *(só Echidna)* Consulta uma das outras bruxas — ela responde por si mesma |
 
 `/aposta` e `/carta` gastam uma chamada de IA e têm freio: `/aposta` libera a
 cada 10 minutos por pessoa, `/carta` a cada 30 minutos.

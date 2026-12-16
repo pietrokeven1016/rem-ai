@@ -312,10 +312,18 @@ assustadora" não é falar com o João. Se a frase se dirige a ela, ela responde
 
 ### As outras bruxas
 
-`/conselho` traz Satella, Minerva, Daphne, Typhon, Carmilla e Sekhmet, cada
-uma com voz própria e escrita à mão — Daphne na terceira pessoa, Typhon
-chamando Echidna de "Dona", Carmilla gaguejando, Minerva gritando. Depois, o
-veredito da Echidna: ela comenta uma das respostas e fecha.
+`/conselho <bruxa> <pergunta>` consulta **uma** das outras — e ela responde por
+si mesma, com IA. A resposta sai no formato `**Satella:** ...`.
+
+Cada bruxa tem persona própria em `witch_persona()`: o bloco diz quem ela é, a
+voz dela e — o mais importante — que **ela não é a Echidna**, não a imita e não
+usa o vocabulário dela. Se as seis soassem igual, consultar seis seria
+consultar uma.
+
+O freio é por pessoa **e por bruxa** (`conselho_satella`, `conselho_minerva`…),
+então dá para conversar com uma sem travar as outras. Nome aceita apelido:
+`inveja` vai para Satella, `preguiça` para Sekhmet, `dafne` para Daphne. O
+autocomplete lista as seis.
 
 ### Ela mente por omissão
 

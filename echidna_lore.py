@@ -125,6 +125,75 @@ WITCHES = {
 
 WITCH_ORDER = ("satella", "minerva", "daphne", "typhon", "carmilla", "sekhmet")
 
+# Como as pessoas escrevem o nome delas no /conselho.
+WITCH_ALIASES = {
+    "satella": ("satella", "inveja", "bruxa da inveja", "sate"),
+    "minerva": ("minerva", "ira", "bruxa da ira"),
+    "daphne": ("daphne", "dafne", "gula", "bruxa da gula"),
+    "typhon": ("typhon", "tifon", "orgulho", "bruxa do orgulho"),
+    "carmilla": ("carmilla", "carmila", "luxuria", "luxúria", "bruxa da luxuria"),
+    "sekhmet": ("sekhmet", "sekmet", "preguica", "preguiça", "bruxa da preguica"),
+}
+
+
+def resolve_witch(name: str) -> str:
+    """'Satella', 'satella', 'inveja' -> 'satella'. Vazio se não reconhecer."""
+    alvo = str(name or "").strip().casefold()
+    if not alvo:
+        return ""
+    for key, aliases in WITCH_ALIASES.items():
+        if alvo in aliases:
+            return key
+    return ""
+
+
+def witch_choices() -> list[str]:
+    """As opções que aparecem no autocomplete do /conselho."""
+    return [WITCHES[w]["name"] for w in WITCH_ORDER]
+
+
+def witch_persona(witch: str) -> str:
+    """O bloco de sistema que faz o modelo falar como aquela bruxa."""
+    data = WITCHES.get(resolve_witch(witch))
+    if not data:
+        return ""
+    return (
+        f"Você é {data['name']}, a {data['title']} de Re:Zero, falando com uma "
+        "pessoa do servidor de Discord.\n"
+        f"Sua voz: {data['voice']}\n"
+        "Você não é a Echidna: não a imite, não fale como ela, não use o "
+        "vocabulário dela.\n"
+        "Responda em 1 a 3 frases, direto, sem listas e sem explicar quem você é.\n"
+        "Você conhece os eventos de Re:Zero até o arco 6. Não invente fatos sobre "
+        "o mundo, não revele nada do arco 7 em diante, e não finja saber o que "
+        "não sabe — se a pergunta for sobre algo que você desconhece, diga isso "
+        "dentro do seu jeito de falar.\n"
+        "Não diga que é uma IA, não fale do Discord como sistema, não peça "
+        "permissão para responder."
+    )
+
+
+def witch_prompt(witch: str, question: str, asker: str = "") -> str:
+    """A pergunta montada para o modelo, com o nome de quem perguntou."""
+    data = WITCHES.get(resolve_witch(witch))
+    if not data:
+        return ""
+    nome = f"{asker} " if asker else "alguém "
+    return (
+        f"{nome}perguntou a você, {data['name']}: \"{str(question or '')[:400]}\"\n\n"
+        "Responda a essa pergunta agora, na sua voz. Se a pergunta for sobre "
+        "você mesma, responda sem se defender demais. Se for uma acusação, "
+        "decida você se responde com raiva, com tristeza ou com desprezo."
+    )
+
+
+def format_witch_reply(witch: str, answer: str) -> str:
+    """O bloco final: 'Satella: ...' antes da resposta, como pedido."""
+    data = WITCHES.get(resolve_witch(witch))
+    if not data:
+        return ""
+    return f"**{data['name']}:** {str(answer or '').strip()}"
+
 # Como a Echidna se refere a cada uma quando comenta o conselho.
 ECHIDNA_ON_WITCH = {
     "satella": "Satella falou com o cuidado de sempre. Ela nunca diz nada de útil "
