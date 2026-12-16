@@ -83,8 +83,9 @@ A versão 7 separa as responsabilidades em módulos, mas `main.py` continua send
 | `routing.py` | Detecção de chamadas pelo nome da Ram para rotear corretamente as mensagens |
 | `requirements.txt` | Dependências Python |
 | `tests/` | Testes automatizados locais |
-| `supabase_migration_v7.sql` | Migração aditiva necessária para promessas e diários |
-| `supabase_security_hardening_optional.sql` | Endurecimento opcional de permissões antigas do Supabase |
+| `supabase/schema.sql` | Esquema completo versionado (12 tabelas, view, triggers, segurança) |
+| `supabase/migracao_v7.sql` | Migração aditiva necessária para promessas e diários |
+| `supabase/seguranca_opcional.sql` | Endurecimento opcional de permissões antigas do Supabase |
 
 ## 2.1. Modularização: o que foi separado e o que permanece central
 
@@ -535,7 +536,7 @@ O backend deve usar a credencial privada configurada em `SUPABASE_SECRET_KEY`. N
 
 ## 7.4. Migração necessária
 
-O arquivo `supabase_migration_v7.sql` é necessário antes de ativar os recursos de promessas e diários. Ele é aditivo: cria três tabelas e índices, habilita RLS e adiciona restrições de relacionamento da Ram. Não apaga as tabelas antigas nem seus registros.
+O arquivo `supabase/migracao_v7.sql` é necessário antes de ativar os recursos de promessas e diários. Ele é aditivo: cria três tabelas e índices, habilita RLS e adiciona restrições de relacionamento da Ram. Não apaga as tabelas antigas nem seus registros.
 
 A execução deve ser feita pelo usuário no SQL Editor do Supabase. O bot não executa a migração automaticamente.
 
@@ -543,7 +544,7 @@ A execução deve ser feita pelo usuário no SQL Editor do Supabase. O bot não 
 
 A estrutura anterior também possui a view `user_relationships_visualizacao`, que expõe campos de relacionamento da tabela da Rem. A inspeção fornecida pelo usuário mostrou RLS desabilitado na view e permissões concedidas a `anon` e `authenticated`.
 
-Uma view pode ter comportamento de segurança diferente das tabelas subjacentes, dependendo do proprietário e das opções de execução. Por isso existe `supabase_security_hardening_optional.sql`.
+Uma view pode ter comportamento de segurança diferente das tabelas subjacentes, dependendo do proprietário e das opções de execução. Por isso existe `supabase/seguranca_opcional.sql`.
 
 Esse arquivo revoga permissões de acesso REST público nas tabelas internas e na view, mantendo concessões para o backend. **É opcional e deve ser revisado antes de executar:** se algum site ou painel do usuário utiliza `anon`/`authenticated` para acessar diretamente essas tabelas, a revogação pode quebrar esse acesso. O bot usa a chave privada e não depende da view para operar.
 

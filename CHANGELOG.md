@@ -55,3 +55,60 @@
 - Memórias administrativas persistidas em `sisters_shared_memory`, com chaves isoladas por personagem e usuário, sem nova migração.
 - O contexto de cada personagem carrega somente as lembranças administrativas vinculadas ao usuário com quem ela está falando e as trata como acontecimentos já vividos na continuidade do roleplay.
 - Mantida também a forma de texto `/painel` como alternativa ao slash command oficial.
+
+## Manutenção de repositório — dezembro/2026
+
+Nenhuma mudança de comportamento das personagens, exceto as duas de permissão
+listadas no fim.
+
+### Esquema do banco versionado
+
+- Criado `supabase/schema.sql`: esquema completo do Supabase (12 tabelas, view
+  `user_relationships_visualizacao`, triggers de `updated_at`, RLS e revogação
+  de `anon`/`authenticated`).
+- Criado `supabase/migracao_v7.sql`: migração aditiva e idempotente. Cria
+  `character_promises`, `rem_private_diary` e `ram_private_diary`, garante as
+  colunas `display_name`, `interaction_count`, `last_interaction_at`,
+  `last_rem_ping_at`, `rem_ping_opt_out`, `last_ram_ping_at` e
+  `ram_ping_opt_out` nos relacionamentos, e adiciona as restrições 0–100.
+- Criado `supabase/seguranca_opcional.sql` (antes citado na documentação como
+  `supabase_security_hardening_optional.sql`, que não existia).
+- Os três arquivos SQL citados no README não existiam no repositório; os nomes
+  na documentação foram atualizados para os caminhos reais.
+
+### Dependências e ambiente
+
+- `requirements.txt` com versões fixas (antes só `discord.py` tinha versão).
+- Adicionado `tzdata`: sem ele, `ZoneInfo("America/Sao_Paulo")` falha no Windows
+  e em contêineres mínimos, e 11 testes quebravam.
+- Adicionado `.env.example` com todas as variáveis lidas pelo código.
+- Adicionado `.gitignore`.
+
+### Testes
+
+- Testes movidos para `tests/` (o README mandava rodar
+  `unittest discover -s tests`, mas a pasta não existia).
+- Adicionado `tests/conftest.py`, que põe a raiz no `sys.path`.
+- `test_voice_guidance.py` foi reescrito: lia `build_turn_voice_guidance` de
+  `main.py`, onde a função não existe (é importada de `character_voice`), e por
+  isso o arquivo inteiro falhava na coleta. As asserções também dependiam de
+  frases que já não existem no prompt.
+- Novos testes para permissão da consulta de relacionamentos e para
+  `ADMIN_USER_IDS`.
+- Suíte atual: **91 testes aprovados**.
+
+### Permissões
+
+- `ADMIN_USER_IDS` (variável de ambiente, IDs separados por vírgula) passa a
+  definir quem são os administradores. Antes o ID estava fixo em `commands.py`.
+  Se a variável não existir, vale o proprietário original.
+- `!admin_relacoes` (consulta) agora é restrito à administração. Antes qualquer
+  membro podia ler confiança, afinidade e irritação de qualquer outra pessoa
+  por DM, sem consentimento.
+
+### Limpeza
+
+- Removidos do repositório: `CACHEDIR.TAG`, `download`, `lastfailed`,
+  `nodeids` (artefatos de pytest/ferramentas) e `README (1).md` (duplicata
+  desatualizada).
+- Documentos de auditoria e diagnóstico movidos para `docs/`.
