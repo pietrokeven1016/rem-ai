@@ -1991,8 +1991,9 @@ def generate_echidna_response(user_id, person_name=None, social_targets=None,
     """Gera resposta da Echidna; retorna texto, sticker e promessas para marcar."""
     from character_voice import (
         echidna_knowledge_context, echidna_post_arc6_guard,
-        build_turn_voice_guidance,
+        echidna_search_prompt, build_turn_voice_guidance,
     )
+    import lore_search
 
     relationship = memory_echidna.get_relationship(user_id)
     user_memory = memory_echidna.get_user_memory(user_id)
@@ -2018,6 +2019,16 @@ def generate_echidna_response(user_id, person_name=None, social_targets=None,
     post_arc6 = echidna_post_arc6_guard(latest_message)
     if post_arc6:
         system_prompt += "\n\n" + post_arc6
+    else:
+        # Sem trava: vale a pena procurar o texto real da wiki, já filtrado
+        # pelo arco 6, para não depender da memória do modelo.
+        try:
+            achado = lore_search.lore_search(latest_message)
+        except Exception as error:
+            print(f"[BUSCA] Echidna: {type(error).__name__}")
+            achado = ""
+        if achado:
+            system_prompt += "\n\n" + echidna_search_prompt(achado)
 
     recent_answers = [
         row.get("content") for row in (history or []) if row.get("role") == "assistant"

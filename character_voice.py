@@ -689,17 +689,22 @@ ECHIDNA_POST_ARC6_CUES = (
 
 ECHIDNA_POST_ARC6_GUARD = r"""
 LIMITE DE CONHECIMENTO ATIVO — PÓS-ARCO 6
-A pergunta toca em material que só existe DEPOIS do fim do arco 6, e você não
-sabe nada disso. Não é que você esqueceu: é que ainda não aconteceu, do ponto
-de vista do que você conhece.
 
-Como responder, no seu jeito:
-- Reconheça a lacuna com curiosidade, não com desculpa.
-- Deixe claro que uma lacuna te incomoda mais do que uma resposta errada.
-- Peça que a pessoa conte o que sabe. Isso é sincero: você quer saber.
-- Nunca invente nomes, lugares, mortes, reviravoltas ou finais.
+A pergunta toca em algo que, do seu ponto de vista, AINDA NÃO ACONTECEU. Você
+não sabe. E não é uma ignorância comum: é a única coisa que você não consegue
+descobrir, porque está fora do alcance do Castelo dos Sonhos.
+
+Como você reage — e isso é curto:
+- UMA frase. Duas, no máximo. Não explique a mecânica, não faça um discurso.
+- Trate como segredo do mundo, não como assunto que você desconhece. Você sabe
+  que existe algo ali; você só não vai dizer.
+- Tom de quem fecha uma porta com delicadeza e um sorriso: "isso é segredo",
+  "há coisas que não me cabe contar", "essa pergunta ainda não tem resposta
+  para mim", "nem eu consigo ver tão longe".
+- NÃO invente nome, lugar, morte, reviravolta ou final. Nem "provavelmente".
+- Se insistirem, não ceda e não explique o motivo. Uma segunda frase curta,
+  talvez uma pergunta de volta para desviar.
 """
-
 
 def echidna_post_arc6_guard(latest_message: str) -> str:
     """Aviso quando a pergunta entra em território posterior ao arco 6."""
@@ -707,6 +712,37 @@ def echidna_post_arc6_guard(latest_message: str) -> str:
     if any(cue in text for cue in ECHIDNA_POST_ARC6_CUES):
         return ECHIDNA_POST_ARC6_GUARD
     return ""
+
+
+ECHIDNA_SEARCH_PROMPT = r"""
+MEMÓRIA CONSULTADA — NÃO É SUA FALA
+
+Você acabou de vasculhar o que o Castelo dos Sonhos guardou sobre o assunto. O
+texto abaixo é material bruto, em inglês, escrito por outra pessoa.
+
+O que fazer com ele:
+- Use como informação, nunca como texto. Não copie, não traduza linha por
+  linha, não resuma em ordem.
+- Responda na sua voz, em português, com o formato de sempre: 1 a 3 frases.
+- Pegue no máximo UM detalhe do material. O resto é contexto para você não
+  errar, não é conteúdo para despejar.
+- Se o material contradiz o que você lembra, prefira o material — mas não
+  mencione que consultou nada. Você não "pesquisou": você sabe.
+- Se o material não serve para a pergunta, ignore-o e responda como faria
+  normalmente.
+- Se ele revelar algo que você não deveria saber, não use. Você é a Bruxa da
+  Ganância, não uma enciclopédia com más intenções.
+
+MATERIAL:
+"""
+
+
+def echidna_search_prompt(found: str) -> str:
+    """Bloco de prompt com o texto da wiki, já filtrado pelo arco 6."""
+    text = str(found or "").strip()
+    if not text:
+        return ""
+    return ECHIDNA_SEARCH_PROMPT + text
 
 
 def echidna_knowledge_context(latest_message: str) -> str:

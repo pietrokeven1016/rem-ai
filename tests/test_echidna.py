@@ -294,7 +294,15 @@ def test_post_arc6_guard_stays_quiet_inside_the_limit():
 
 def test_post_arc6_guard_forbids_inventing():
     guard = cv.echidna_post_arc6_guard("arco 8").casefold()
-    assert "nunca invente" in guard
+    assert "não invente" in guard or "nao invente" in guard
+
+
+def test_post_arc6_guard_says_it_is_a_secret():
+    """A reação é uma frase de segredo, não um discurso sobre lacunas."""
+    guard = cv.echidna_post_arc6_guard("o que acontece no arco 7").casefold()
+    assert "segredo" in guard
+    assert "uma frase" in guard
+    assert "duas, no máximo" in guard
 
 
 def test_she_knows_return_by_death_but_does_not_spread_it():

@@ -181,8 +181,42 @@ não limitação técnica.
 ## 8. Conhecimento até o arco 6
 
 Ela sabe os arcos 5 e 6 e fala deles normalmente, sem aviso prévio. O único
-limite duro é o **depois** do arco 6: aí `echidna_post_arc6_guard()` entra e
-manda ela reconhecer a lacuna, sem inventar nada.
+limite duro é o **depois** do arco 6.
+
+### A reação ao pós-arco 6 é uma frase de segredo
+
+Não é uma explicação sobre lacunas. É uma frase curta, de quem fecha uma porta
+com delicadeza:
+
+> *"Isso é segredo."*
+> *"Há coisas que não me cabe contar."*
+> *"Essa pergunta ainda não tem resposta para mim."*
+> *"Nem eu consigo ver tão longe."*
+
+Duas frases no máximo, sem inventar nada, sem explicar o motivo. Se insistirem,
+não cede.
+
+### A busca na wiki
+
+`lore_search.py` consulta a Fandom em toda pergunta (exceto quando a trava pós-
+arco 6 já disparou) e injeta o texto no prompt como **material consultado**, com
+instrução explícita de que não é a fala dela.
+
+O filtro é o ponto crítico. O artigo da Echidna na Fandom abre assim:
+
+> *"Echidna is the daughter of the Warlock of Melancholy, Hector, and the Witch
+> of Vainglory, Pandora."*
+
+Isso é **arco 10**. Puxar o texto bruto estragaria tudo. Defesa em camadas:
+
+1. Só entram as seções *Personality*, *Abilities*, *Appearance* e *Trivia*. A
+   seção *History* fica fora — é onde a wiki conta tudo sem separar.
+2. Cada frase carrega a marca do arco nas referências (`[[Arc N]]`). Frase
+   marcada acima do 6 é cortada; frase sem marca passa.
+3. Uma denylist corta a frase inteira: Pandora, Hector, Vollachia, Sphinx,
+   Vincent, "Great Calamity", "No Stella No Life".
+4. Cache de 6 horas — pergunta repetida não consulta a wiki de novo.
+5. Falha de rede não quebra a resposta: devolve vazio e ela responde sem ele.
 
 ### O que fica em aberto de propósito
 
