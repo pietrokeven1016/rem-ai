@@ -1,6 +1,12 @@
 discord.py==2.7.1
-groq
-google-genai
-openai
-httpx
-supabase
+groq==1.7.0
+google-genai==3.11.0
+openai==3.71.0
+httpx==0.28.1
+supabase==2.34.2
+# Necessário no Windows e em imagens mínimas de contêiner: sem ele,
+# ZoneInfo("America/Sao_Paulo") levanta ZoneInfoNotFoundError e os módulos
+# presence_mood e promises quebram (11 testes falhavam por isso).
+tzdata==2026.6
+# Apenas para desenvolvimento/testes.
+pytest==9.2.0
