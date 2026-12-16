@@ -6,6 +6,8 @@ import discord
 
 REM_STICKER_ID = 1578094972199108618
 RAM_STICKER_ID = 1578094452109611141
+# A Echidna tomando chá: olhos arregalados sobre a xícara, expressão vazia.
+ECHIDNA_STICKER_ID = 1582885159105994903
 STICKER_COOLDOWN_SECONDS = 3 * 60
 STICKER_FAILURE_RETRY_SECONDS = 90
 
@@ -38,7 +40,11 @@ class StickerManager:
 
         async with self.locks[key]:
             client = self.clients[key]
-            sticker_id = REM_STICKER_ID if key == "rem" else RAM_STICKER_ID
+            sticker_id = {
+                "rem": REM_STICKER_ID,
+                "ram": RAM_STICKER_ID,
+                "echidna": ECHIDNA_STICKER_ID,
+            }.get(key, REM_STICKER_ID)
             now = asyncio.get_running_loop().time()
             if now - self.last_sent_at[key] < STICKER_COOLDOWN_SECONDS:
                 remaining = int(STICKER_COOLDOWN_SECONDS - (now - self.last_sent_at[key]))

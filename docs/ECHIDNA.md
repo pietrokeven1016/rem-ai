@@ -349,3 +349,20 @@ faltava.
 
 Termina em "E." — sem despedida afetuosa. Usa a última observação que ela tem
 sobre a pessoa.
+
+### A figurinha do chá
+
+`ECHIDNA_STICKER_ID = 1582885159105994903` — ela tomando chá, olhos
+arregalados, expressão vazia. Fica em `stickers.py`, junto das das irmãs.
+
+A figurinha **não é reação: é pausa.** O prompt só autoriza quando uma destas
+é verdade:
+
+- alguém aceitou o chá, ou o ritual está em jogo;
+- ela fez uma pergunta desconfortável e vai esperar a resposta;
+- a pergunta caiu no segredo, e o silêncio diz mais que uma frase;
+- alguém falou bobagem e não vale gastar palavras;
+- a conversa pesou e ela quer desarmar sem consolar.
+
+Fora isso, `false`. Nunca em lore, explicação ou despedida. O cooldown é de
+3 minutos, então um `true` que não sai não se perde.

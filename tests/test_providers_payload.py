@@ -66,7 +66,11 @@ class ProviderPayloadTests(unittest.TestCase):
         )
         self.assertEqual(content[0].role, "model")
         self.assertEqual(content[1].role, "user")
-        self.assertEqual(content[1].parts[0]["text"], "atual")
+        # Parte pode ser dict (stub local) ou objeto Part (SDK real já
+        # importado por outro teste): ler dos dois jeitos.
+        parte = content[1].parts[0]
+        texto = parte["text"] if isinstance(parte, dict) else parte.text
+        self.assertEqual(texto, "atual")
 
     def test_two_character_requests_do_not_serialize_on_global_provider_lock(self):
         p = self.providers

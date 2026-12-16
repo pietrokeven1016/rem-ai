@@ -517,3 +517,40 @@ def test_menu_errors_are_logged(monkeypatch, capsys):
     assert "provedor fora do ar" in saida
     textos = [e[1] for e in clique.log if e[0] == "send"]
     assert textos and "Castelo está longe" in textos[0]
+
+
+# ---------------------------------------------------------------------------
+# A figurinha dela tomando chá
+# ---------------------------------------------------------------------------
+
+def test_echidna_has_her_own_sticker():
+    import stickers
+    assert stickers.ECHIDNA_STICKER_ID == 1582885159105994903
+
+
+def test_each_character_sends_its_own_sticker():
+    """Um dicionário errado aqui manda a figurinha da Rem no canal da Echidna."""
+    import inspect
+    import stickers
+    fonte = inspect.getsource(stickers.StickerManager.send)
+    for key in ("rem", "ram", "echidna"):
+        assert f'"{key}"' in fonte
+
+
+def test_sticker_ids_are_distinct():
+    import stickers
+    ids = {
+        stickers.REM_STICKER_ID,
+        stickers.RAM_STICKER_ID,
+        stickers.ECHIDNA_STICKER_ID,
+    }
+    assert len(ids) == 3
+
+
+def test_prompt_tells_her_when_to_use_the_sticker():
+    """Sem regra, o modelo marca use_sticker em tudo ou em nada."""
+    import inspect
+    import main
+    fonte = inspect.getsource(main.generate_echidna_response)
+    assert "QUANDO USAR A FIGURINHA" in fonte
+    assert "Na dúvida, false" in fonte
