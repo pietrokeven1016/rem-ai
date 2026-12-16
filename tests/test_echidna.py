@@ -162,3 +162,44 @@ def test_gossip_singular_plural():
     two = interactions.gossip_report("echidna", "B", {"interaction_count": 2}, "new", [])
     assert "1 conversa" in one
     assert "2 conversas" in two
+
+
+# ---------------------------------------------------------------------------
+# Roteamento no canal dela
+# ---------------------------------------------------------------------------
+
+def _fake_message(content, mentions=()):
+    class _Msg:
+        pass
+    msg = _Msg()
+    msg.content = content
+    msg.mentions = list(mentions)
+    return msg
+
+
+def _ctx_with_bot_id(bot_id="999"):
+    return {"echidna_bot": type("B", (), {"user": type("U", (), {"id": bot_id})()})()}
+
+
+def test_responds_to_any_message_in_her_channel():
+    import bot_echidna
+    addressed, _ = bot_echidna._is_addressed(_fake_message("qualquer coisa"), _ctx_with_bot_id())
+    assert addressed
+
+
+def test_ignores_message_that_mentions_another_member():
+    import bot_echidna
+    other = type("M", (), {"id": "123"})()
+    addressed, _ = bot_echidna._is_addressed(
+        _fake_message("oi <@123>", [other]), _ctx_with_bot_id()
+    )
+    assert not addressed
+
+
+def test_mentioning_only_the_bot_still_answers():
+    import bot_echidna
+    bot = type("M", (), {"id": "999"})()
+    addressed, _ = bot_echidna._is_addressed(
+        _fake_message("oi <@999>", [bot]), _ctx_with_bot_id()
+    )
+    assert addressed

@@ -25,17 +25,24 @@ async def _send_character_reply(message, content):
         )
 
 
+def _mentions_other_member(message, ctx) -> bool:
+    """True quando o autor está falando com outra pessoa (menciona alguém que não é o bot)."""
+    bot_user = ctx["echidna_bot"].user
+    for member in (message.mentions or []):
+        if bot_user is not None and getattr(member, "id", None) == getattr(bot_user, "id", None):
+            continue
+        return True
+    return False
+
+
 def _is_addressed(message, ctx):
-    """Echidna só responde quando é chamada. Não reage a conversa paralela."""
+    """O canal é dela: responde a qualquer mensagem, menos as dirigidas a outra pessoa."""
+    if _mentions_other_member(message, ctx):
+        return False, "menciona outro membro"
     mentioned = bool(ctx["echidna_bot"].user and ctx["echidna_bot"].user in message.mentions)
     if mentioned:
         return True, "menção direta"
-    text = message.content.strip().casefold()
-    if text.startswith("echidna,") or text.startswith("echidna ") or text == "echidna":
-        return True, "chamada pelo nome"
-    if ctx.get("is_calling_echidna_by_name") and ctx["is_calling_echidna_by_name"](message.content):
-        return True, "chamada pelo nome"
-    return False, ""
+    return True, "mensagem no canal dela"
 
 
 async def handle_echidna_message(message, ctx):
@@ -69,9 +76,12 @@ async def handle_echidna_message(message, ctx):
     )
 
     user_id = str(message.author.id)
-    addressed, reason = await _is_addressed_async(message, ctx)
+    addressed, reason = _is_addressed(message, ctx)
     if not addressed:
-        print("[MENSAGEM IGNORADA] Echidna: não houve menção nem chamada pelo nome.")
+        print(
+            "[MENSAGEM IGNORADA] Echidna: a mensagem menciona outro membro; "
+            "ela não se mete em conversa que não é dela."
+        )
         return
     print(f"[ROTEAMENTO] Echidna reconheceu {reason} de {message.author.display_name}.")
 
@@ -197,5 +207,3 @@ async def handle_echidna_message(message, ctx):
                           str(reply_error)[:180])
 
 
-async def _is_addressed_async(message, ctx):
-    return _is_addressed(message, ctx)
