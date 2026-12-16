@@ -198,3 +198,30 @@ def test_cooldown_unknown_command_is_free():
 
 def test_cooldown_without_record_is_free():
     assert it.cooldown_remaining("aposta", None) == 0
+
+
+# ---------------------------------------------------------------------------
+# Aniversário guardado e relação pública consultável
+# ---------------------------------------------------------------------------
+
+def test_birthday_saved_mentions_the_user():
+    text = it.birthday_saved("rem", 8, 16, "<@123>")
+    assert "<@123>" in text
+    assert "16/08" in text
+    assert "Rem" in text
+
+
+def test_birthday_saved_without_mention():
+    text = it.birthday_saved("ram", 12, 25)
+    assert "25/12" in text
+    assert "<@" not in text
+
+
+def test_relationship_public_shows_viewer_only_when_asked():
+    base = it.relationship_public("rem", {"interaction_count": 3}, "neutras", "Lucas")
+    assert "Consultado por" not in base
+    assert "/" not in base  # nunca mostra números
+    seen = it.relationship_public(
+        "rem", {"interaction_count": 3}, "neutras", "Lucas", "Pietro"
+    )
+    assert "Consultado por Pietro" in seen

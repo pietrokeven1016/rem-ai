@@ -93,14 +93,14 @@ para os IDs de `ADMIN_USER_IDS`.
 | `/aceitar_mencoes` | A personagem volta a poder marcar você |
 | `/minhas_promessas` | Mostra as promessas que ela acompanha para você |
 | `/perfil [membro]` | Mostra o que ela lembra de um membro (relação, marcas, assuntos) |
-| `/relacao [membro]` | Sua relação com ela — **só a sua**; administradores veem de qualquer um |
+| `/relacao [membro]` | Relação de um membro com ela — qualquer membro pode consultar **qualquer** membro, só a faixa |
 | `/diario` | O diário privado dela |
 | `/humor` | O que ela está fazendo agora |
 | `/consequencias` | O que ficou marcado na relação |
 | `/assuntos` | Assuntos que ficaram em aberto entre vocês |
 | `/timeline` | A história de vocês em ordem |
 | `/ranking` | Quem mais conversa com ela |
-| `/aniversario [DD/MM]` | Registra ou consulta o seu aniversário |
+| `/aniversario [DD/MM]` | Registra (a personagem te menciona e promete lembrar) ou consulta o seu aniversário |
 | `/presente <item>` | Dá um presente a ela |
 | `/aposta <pergunta>` | Ela dá a opinião dela sobre uma pergunta |
 | `/carta` | Ela escreve uma carta curta para você |

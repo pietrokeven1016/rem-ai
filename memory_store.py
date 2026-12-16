@@ -247,7 +247,8 @@ class CharacterMemory:
             self.client.table(self.relationships_table)
             .select(
                 "trust_score, affinity_score, irritation_score, relationship_summary, "
-                "updated_at, display_name, interaction_count"
+                "updated_at, display_name, interaction_count, "
+                "birthday_month, birthday_day"
             ).eq("user_id", user_id).limit(1).execute()
         )
         if result.data:

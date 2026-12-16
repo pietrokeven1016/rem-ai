@@ -42,7 +42,7 @@ def mood_report(character: str, ambient: dict) -> str:
 # ---------------------------------------------------------------------------
 
 def relationship_public(character: str, relationship: dict, band: str,
-                        target_name: str) -> str:
+                        target_name: str, viewer_name: str | None = None) -> str:
     """Versão pública: só a faixa, nunca os números."""
     label = _label(character)
     text, emoji = BAND_LABELS.get(band, ("neutras", "⚪"))
@@ -50,6 +50,8 @@ def relationship_public(character: str, relationship: dict, band: str,
     line = f"{emoji} **{label} e {target_name}**: {text}"
     if interactions:
         line += f"\n_{interactions} conversa(s) até agora._"
+    if viewer_name:
+        line += f"\n_Consultado por {viewer_name}._"
     return line
 
 
@@ -174,6 +176,18 @@ def days_until_birthday(month: int, day: int, today: date | None = None) -> int:
         except ValueError:
             this_year = date(today.year + 1, month, 28)
     return (this_year - today).days
+
+
+def birthday_saved(character: str, month, day, user_mention: str | None = None) -> str:
+    """Confirmação de que o aniversário ficou guardado.
+
+    Com a menção, a mensagem funciona como um "prometo lembrar" que marca
+    a pessoa — e continua legível se a menção não for resolvida.
+    """
+    label = _label(character)
+    when = birthday_text(int(month), int(day))
+    who = f" {user_mention}" if user_mention else ""
+    return f"Guardado{who}: seu aniversário é `{when}`. A **{label}** não vai esquecer."
 
 
 def birthday_report(character: str, month, day, today: date | None = None) -> str:

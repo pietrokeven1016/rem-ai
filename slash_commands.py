@@ -372,20 +372,20 @@ def _build_character_commands(character: str, ctx: dict) -> list:
     async def relacao(interaction: discord.Interaction, membro: discord.Member | None = None):
         await interaction.response.defer(ephemeral=True)
         target = membro or interaction.user
-        if target.id != interaction.user.id and not is_admin_user(interaction.user):
-            await interaction.followup.send(
-                "Você só pode ver a **sua própria** relação com a "
-                f"**{label}**. Para ver a de outra pessoa, é preciso ser administrador.",
-                ephemeral=True,
-            )
-            return
         try:
             import relationship_engine
             memory = _memory_for(character, ctx)
             relationship = await asyncio.to_thread(memory.get_relationship, str(target.id))
             band = relationship_engine.relationship_band(relationship)
             name = getattr(target, "display_name", str(target.id))
-            text = interactions.relationship_public(character, relationship, band, name)
+            # Qualquer membro pode consultar qualquer membro: a faixa é
+            # pública. Os números continuam só em /admin_relacoes.
+            viewer = None
+            if target.id != interaction.user.id:
+                viewer = interaction.user.display_name
+            text = interactions.relationship_public(
+                character, relationship, band, name, viewer
+            )
         except Exception as error:
             print(f"[SLASH] relacao {character}: {type(error).__name__}")
             text = "Não consegui consultar a relação agora."
@@ -468,9 +468,21 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         month, day = parsed
         try:
             await asyncio.to_thread(memory.set_birthday, user_id, month, day)
-            text = (f"Guardado: seu aniversário é "
-                    f"`{interactions.birthday_text(month, day)}`. "
-                    f"A **{label}** não vai esquecer.")
+            # Marca afetiva: o aniversário entra no que a personagem sente
+            # pela pessoa, não só numa coluna do banco.
+            try:
+                await asyncio.to_thread(
+                    memory.save_emotional_memory, character, user_id,
+                    interaction.user.display_name, "afeto",
+                    f"Contou que faz aniversário em "
+                    f"{interactions.birthday_text(month, day)}, e eu prometi não esquecer.",
+                    3, None, None,
+                )
+            except Exception as error:
+                print(f"[SLASH] aniversario/marca {character}: {type(error).__name__}")
+            text = interactions.birthday_saved(
+                character, month, day, interaction.user.mention
+            )
         except Exception as error:
             print(f"[SLASH] aniversario {character}: {type(error).__name__}")
             text = "Não consegui salvar seu aniversário agora."
@@ -559,7 +571,7 @@ def _profile_text(character: str, user_id: str, memory_module) -> str:
 DESCRIPTIONS = {
     "diario": "Mostra o diário privado da personagem",
     "humor": "O que a personagem está fazendo agora",
-    "relacao": "Mostra a sua relação com a personagem (só a sua)",
+    "relacao": "Mostra a relação de um membro com a personagem (só a faixa, sem números)",
     "consequencias": "O que ficou marcado na relação com você",
     "assuntos": "Assuntos que ficaram em aberto entre vocês",
     "timeline": "A história de vocês em ordem",
@@ -586,7 +598,7 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
     label = _label(character)
 
     member_option = discord.app_commands.describe(
-        membro="De quem ver o perfil (padrão: você)"
+        membro="De quem ver (padrão: você)"
     )
     for name, callback in callbacks.items():
         description = DESCRIPTIONS[name]

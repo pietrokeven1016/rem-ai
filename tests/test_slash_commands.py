@@ -373,3 +373,37 @@ def test_admin_painel_defers_before_building_embed():
     block = block[:block.index("async def admin_esquecer_membro")]
     assert "defer(ephemeral=True)" in block
     assert block.index("defer") < block.index("create_admin_memory_panel")
+
+
+# ---------------------------------------------------------------------
+# /aniversario e /relacao abertos
+# ---------------------------------------------------------------------
+
+def test_relacao_command_has_no_admin_only_block():
+    import inspect
+    source = inspect.getsource(slash)
+    block = source[source.index("async def relacao"):]
+    block = block[:block.index("async def consequencias")]
+    assert "só pode ver a **sua própria**" not in block
+    assert "is_admin_user" not in block
+    assert "interactions.relationship_public" in block
+
+
+def test_aniversario_saves_emotional_memory():
+    import inspect
+    source = inspect.getsource(slash)
+    block = source[source.index("async def aniversario"):]
+    block = block[:block.index("async def presente")]
+    assert "save_emotional_memory" in block
+    assert "birthday_saved" in block
+    assert "interaction.user.mention" in block
+
+
+def test_memory_select_includes_birthday_columns():
+    """get_relationship precisa trazer birthday_month/day, senão
+    /aniversario (sem data) nunca encontra o que foi salvo."""
+    import inspect
+    import memory_store
+    source = inspect.getsource(memory_store.CharacterMemory.get_relationship)
+    assert "birthday_month" in source
+    assert "birthday_day" in source

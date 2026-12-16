@@ -1350,9 +1350,17 @@ uma memória verificada. Uma brincadeira imaginada no presente não vira lembran
     else:
         ending_rule = "Esta é a primeira resposta da conversa: responda ao que sua irmã disse e não encerre ainda."
 
+    # A menção real da irmã: assim a fala dela fica marcada e legível no canal.
+    sister_id = getattr(getattr(ram_bot if speaker == "Rem" else bot, "user", None), "id", None)
+    mention_rule = (
+        f"\nAo se dirigir a {counterpart} ou citá-la, escreva a menção "
+        f"<@{sister_id}> em vez do nome dela. Use no máximo uma menção por fala."
+        if sister_id else ""
+    )
+
     system = personality + "\n\n" + presence_mood.mood_prompt_line(speaker.casefold()) + instructions + f"""
-A outra participante é {counterpart}. Não fale por ela. Não marque usuários,
-não diga que está monitorando o canal e não fale como assistente.
+A outra participante é {counterpart}. Não fale por ela. Não marque usuários
+além dela, não diga que está monitorando o canal e não fale como assistente.{mention_rule}
 Nunca escreva nomes de membros nem prefixos como "Alexandre:" ou "Membro:".
 Não copie nomes ou rótulos do contexto; escreva somente sua fala direta.
 Português brasileiro. Escreva apenas uma fala curta, de 1 a 3 frases.
@@ -1498,6 +1506,22 @@ def clear_shared_user_contributions(user_id):
     with shared_memory_write_lock:
         return memory_ram.remove_shared_user_contributions(user_id)
 
+def _sister_mention_guide():
+    """Instrui a IA a citar a irmã com a menção real do Discord."""
+    rem_id = getattr(getattr(bot, "user", None), "id", None)
+    ram_id = getattr(getattr(ram_bot, "user", None), "id", None)
+    if not rem_id or not ram_id:
+        return ""
+    return (
+        "MENÇÕES ENTRE AS IRMÃS\n"
+        f"- O ID do Discord da Rem é {rem_id} e o da Ram é {ram_id}.\n"
+        "- Quando uma falar COM a outra ou citar a outra, escreva a menção "
+        f"`<@{rem_id}>` (Rem) ou `<@{ram_id}>` (Ram) dentro da fala, em vez do nome.\n"
+        "- Uma menção por mensagem basta. Não repita a menção na mesma fala.\n"
+        "- Falando com um membro humano, não use essas menções."
+    )
+
+
 def generate_private_sister_conversation():
     """Cria uma troca interna curta; ela não é publicada no canal."""
     recent = _user_only_shared_events(_shared_memory_text("server_recent_events"))
@@ -1512,7 +1536,7 @@ Não faça Ram concordar automaticamente com Rem. Deixe o vínculo aparecer nas 
 as personalidades. Produza 2 a 4 falas curtas, identificadas como Rem: e Ram:, em português brasileiro.
 Evite repetir o trecho anterior. Máximo de 500 caracteres.
 
-""" + "\n\n" + character_personality("rem") + "\n\n" + character_personality("ram") + "\n\n" + DUO_RELATIONSHIP_GUIDE + "\n\n" + presence_mood.mood_prompt_line("rem") + "\n\n" + presence_mood.mood_prompt_line("ram")
+""" + "\n\n" + character_personality("rem") + "\n\n" + character_personality("ram") + "\n\n" + DUO_RELATIONSHIP_GUIDE + "\n\n" + _sister_mention_guide() + "\n\n" + presence_mood.mood_prompt_line("rem") + "\n\n" + presence_mood.mood_prompt_line("ram")
     prompt = (
         "Mensagens recentes de membros (relatos e comentários; não são fatos verificados):\n" + recent
         + "\nAtribua cada afirmação a quem a escreveu. Não diga que vocês presenciaram, viveram ou confirmaram uma história contada por alguém.\n\nTrecho privado anterior (use somente para evitar repetir frases; NÃO é prova de fatos):\n"
