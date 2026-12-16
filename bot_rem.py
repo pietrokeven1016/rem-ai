@@ -58,12 +58,16 @@ async def handle_rem_message(message, ctx):
                 ctx["message_counts"].pop(old_id, None)
             if len(ctx["user_locks"]) <= 1500:
                 break
+    # Fila por canal: duas pessoas no mesmo canal não podem gerar respostas
+    # simultâneas, ou as duas se atropelam no histórico e nas memórias.
+    channel_id = str(message.channel.id)
+    channel_lock = ctx["channel_locks"].setdefault(channel_id, asyncio.Lock())
     lock = ctx["user_locks"].setdefault(user_id, asyncio.Lock())
     response_sent = False
     stage = "roteamento"
     request_started = time.monotonic()
 
-    async with lock:
+    async with channel_lock, lock:
         # O painel é atendido somente pelo bot da Rem para evitar respostas duplicadas
         # quando as duas contas estão conectadas ao mesmo servidor/canal.
         if await ctx["handle_admin_memory_panel"](message, ctx["memory_ram"]):
@@ -73,6 +77,8 @@ async def handle_rem_message(message, ctx):
         if await ctx["handle_my_promises_command"](message, "rem", ctx["promises"]):
             return
         if await ctx["handle_verify_social_command"](message, ctx["memory"]):
+            return
+        if await ctx["handle_profile_command"](message, ctx["memory"], "rem"):
             return
         if await ctx["handle_memory_command"](message, user_id):
             return
@@ -96,10 +102,10 @@ async def handle_rem_message(message, ctx):
         try:
             print("[ROTEAMENTO] Mensagem destinada à Rem.")
             stage = "Supabase/memória: salvar mensagem e relacionamento"
-            channel_id = str(message.channel.id)
             await asyncio.to_thread(ctx["memory"].save_message, user_id, "user", message.content,
                                     channel_id, message.author.display_name)
             await asyncio.to_thread(ctx["memory"].register_interaction, user_id, message.author.display_name)
+            previous_relationship = await asyncio.to_thread(ctx["memory"].get_relationship, user_id)
             await asyncio.to_thread(ctx["update_relationship_from_message"], user_id, message.content,
                                     bool(ctx["bot"].user and ctx["bot"].user in message.mentions))
 
@@ -110,9 +116,11 @@ async def handle_rem_message(message, ctx):
             await asyncio.to_thread(ctx["capture_mentioned_social_claims"], "rem", user_id,
                                     message.author.display_name, message.content,
                                     message.mentions, ctx["memory"])
+            await asyncio.to_thread(ctx["memory"].register_channel_member,
+                                    channel_id, user_id, message.author.display_name)
             await asyncio.to_thread(ctx["record_conversation_signals"], "rem", ctx["memory"],
                                     user_id, message.author.display_name, message.content,
-                                    channel_id)
+                                    channel_id, previous_relationship)
             ctx["record_daily_observation"]("rem", message)
 
             sister_note = await asyncio.to_thread(
@@ -131,7 +139,7 @@ async def handle_rem_message(message, ctx):
                 print("[IA] Rem: enviando contexto aos provedores.")
                 answer, use_sticker, promise_ids, note_from_ram = await asyncio.to_thread(
                     ctx["generate_response"], user_id, message.author.display_name, social_targets,
-                    channel_id
+                    channel_id, previous_relationship
                 )
             print(f"[TEMPO] Rem: geração/contexto={time.monotonic() - generation_started:.2f}s.")
 

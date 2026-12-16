@@ -251,6 +251,21 @@ create index if not exists idx_open_threads_user
 --   created_by: 'rem' | 'ram' | 'admin_verified'
 --   memory_key: 'admin_memory:<personagem>:<user_id>:<hex>' para o painel
 --               'verified_episode:<...>' para episódios verificados
+create table if not exists public.channel_members (
+    id            bigint generated always as identity primary key,
+    channel_id    text        not null,
+    user_id       text        not null,
+    user_name     text        not null default '',
+    message_count integer     not null default 0,
+    first_seen_at timestamptz not null default now(),
+    last_seen_at  timestamptz not null default now(),
+    unique (channel_id, user_id)
+);
+
+create index if not exists idx_channel_members_channel
+    on public.channel_members (channel_id, last_seen_at desc);
+
+
 create table if not exists public.sisters_shared_memory (
     memory_key      text        primary key,
     memory_value    text        not null,
@@ -342,6 +357,7 @@ alter table public.ram_user_memory           enable row level security;
 alter table public.ram_user_relationships    enable row level security;
 alter table public.ram_social_memory         enable row level security;
 alter table public.ram_private_diary         enable row level security;
+alter table public.channel_members        enable row level security;
 alter table public.sisters_shared_memory     enable row level security;
 alter table public.character_promises        enable row level security;
 alter table public.emotional_memories        enable row level security;
@@ -360,7 +376,7 @@ begin
         'ram_conversation_history', 'ram_user_memory', 'ram_user_relationships',
         'ram_social_memory', 'ram_private_diary', 'sisters_shared_memory',
         'character_promises', 'emotional_memories', 'lasting_consequences',
-        'open_threads'
+        'open_threads', 'channel_members'
     ]
     loop
         execute format('revoke all on public.%I from anon, authenticated;', t);
@@ -413,7 +429,7 @@ alter table public.ram_user_relationships
 -- =====================================================================
 -- 8. Fim
 -- =====================================================================
--- Conferência rápida: deve listar 16 tabelas + 1 view.
+-- Conferência rápida: deve listar 17 tabelas + 1 view.
 --
 --   select table_name from information_schema.tables
 --   where table_schema = 'public' order by table_name;

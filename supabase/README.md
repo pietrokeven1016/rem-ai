@@ -108,3 +108,49 @@ python scripts/restore_supabase.py backups/arquivo.json --yes
 
 O backup só lê. A restauração não grava nada sem `--yes`.
 Os arquivos de backup contêm dados privados dos membros: a pasta `backups/` está no `.gitignore`.
+
+
+---
+
+## Rodada de melhorias (após a v8)
+
+Não há SQL novo obrigatório além do `migracao_v8.sql`: tudo desta rodada
+usa as tabelas da v8. A única adição é `channel_members`, já incluída no
+`migracao_v8.sql` — se você rodou o arquivo antes de a tabela entrar nele,
+rode o arquivo de novo (é idempotente).
+
+Conferência:
+
+```sql
+select table_name from information_schema.tables
+where table_schema = 'public'
+  and table_name in ('emotional_memories', 'lasting_consequences',
+                     'open_threads', 'channel_members')
+order by table_name;
+```
+
+Devem aparecer as 4 tabelas.
+
+### O que mudou no comportamento
+
+| Melhoria | Efeito |
+|---|---|
+| Consequência automática | quando a relação piora de faixa (friendly → strained → hostile), nasce uma frase permanente |
+| Encerrar assuntos | "já resolvi" fecha os assuntos abertos; 14 dias sem toque expira o resto |
+| Irritação decai | 1 ponto por dia sem interação negativa, no máximo 10 por vez |
+| Ausência | a personagem reconhece quem ficou mais de 7 dias sem falar |
+| Memória de grupo | sabe quem costuma conversar em cada canal |
+| Memória por relevância | recupera trechos antigos do mesmo assunto por palavra-chave |
+| Variação | detecta bordão repetido e pede estrutura diferente |
+| Temperatura | 0,55 em pergunta factual, 0,88 em conversa afetiva |
+| Cache | contexto reaproveitado por 75 s, invalidado quando algo é gravado |
+| Teto de prompt | corta blocos menos importantes acima de 14 mil caracteres |
+| Fila por canal | duas pessoas no mesmo canal não geram respostas simultâneas |
+
+### Comandos novos
+
+```
+!perfil @membro        relacionamento, marcas emocionais, consequências e assuntos
+```
+
+Só administração.

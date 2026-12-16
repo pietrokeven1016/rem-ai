@@ -296,6 +296,34 @@ def relationship_deltas(event: str, severity: int = 1) -> tuple[int, int, int]:
     return (0, 0, 0)
 
 
+def relationship_band(relationship: dict | None) -> str:
+    """Faixa pública da relação: 'hostile', 'strained', 'neutral', 'friendly' ou 'close'.
+
+    Usada para detectar mudança de faixa (consequência duradoura) e para
+    saber onde o decaimento deve parar.
+    """
+    return _relationship_band(
+        _score(relationship, "trust_score", 50),
+        _score(relationship, "affinity_score", 50),
+        _score(relationship, "irritation_score", 0),
+    )
+
+
+def decay_irritation(relationship: dict | None, days_since_last: float | None) -> int:
+    """Quanta irritação deve cair por tempo sem interação negativa.
+
+    A irritação é o único eixo volátil: confiança e afinidade não decaem.
+    Cada dia limpo reduz 1 ponto, com teto de 10 por chamada para não zerar
+    uma mágoa real de uma vez. Devolve 0 quando não há nada a fazer.
+    """
+    irritation = _score(relationship, "irritation_score", 0)
+    if irritation <= 0 or days_since_last is None:
+        return 0
+    if days_since_last < 1:
+        return 0
+    return min(10, int(days_since_last), irritation)
+
+
 def _relationship_band(trust: int, affinity: int, irritation: int) -> str:
     # Uma agressão grave já deve produzir reserva perceptível; hostilidade
     # exige um padrão mais persistente, não um comentário isolado.

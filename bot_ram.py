@@ -72,17 +72,21 @@ async def handle_ram_message(message, ctx):
                 ctx["ram_message_counts"].pop(old_id, None)
             if len(ctx["ram_user_locks"]) <= 1500:
                 break
+    channel_id = str(message.channel.id)
+    channel_lock = ctx["ram_channel_locks"].setdefault(channel_id, asyncio.Lock())
     lock = ctx["ram_user_locks"].setdefault(user_id, asyncio.Lock())
     response_sent = False
     stage = "roteamento"
     request_started = time.monotonic()
 
-    async with lock:
+    async with channel_lock, lock:
         if await ctx["handle_my_promises_command"](message, "ram", ctx["promises"]):
             return
         if await ctx["handle_ram_memory_command"](message, user_id):
             return
         if await ctx["handle_verify_social_command"](message, ctx["memory_ram"]):
+            return
+        if await ctx["handle_profile_command"](message, ctx["memory_ram"], "ram"):
             return
         if message.content.strip().lower().startswith((
             "!limpar_memoria", "!cancelar_limpeza", "!confirmar_limpeza",
@@ -94,10 +98,10 @@ async def handle_ram_message(message, ctx):
         try:
             print("[ROTEAMENTO] Mensagem destinada à Ram.")
             stage = "Supabase/memória: salvar mensagem e relacionamento"
-            channel_id = str(message.channel.id)
             await asyncio.to_thread(ctx["memory_ram"].save_message, user_id, "user", message.content,
                                     channel_id, message.author.display_name)
             await asyncio.to_thread(ctx["memory_ram"].register_interaction, user_id, message.author.display_name)
+            previous_relationship = await asyncio.to_thread(ctx["memory_ram"].get_relationship, user_id)
             await asyncio.to_thread(ctx["update_ram_relationship_from_message"], user_id, message.content)
             await asyncio.to_thread(ctx["promises"].resolve_promises_from_reply, "ram", user_id, message.content)
             await asyncio.to_thread(ctx["promises"].register_promise_from_message, "ram", user_id,
@@ -105,9 +109,11 @@ async def handle_ram_message(message, ctx):
             await asyncio.to_thread(ctx["capture_mentioned_social_claims"], "ram", user_id,
                                     message.author.display_name, message.content,
                                     message.mentions, ctx["memory_ram"])
+            await asyncio.to_thread(ctx["memory_ram"].register_channel_member,
+                                    channel_id, user_id, message.author.display_name)
             await asyncio.to_thread(ctx["record_conversation_signals"], "ram", ctx["memory_ram"],
                                     user_id, message.author.display_name, message.content,
-                                    channel_id)
+                                    channel_id, previous_relationship)
             ctx["record_daily_observation"]("ram", message)
 
             note_for_rem = await asyncio.to_thread(
@@ -126,7 +132,7 @@ async def handle_ram_message(message, ctx):
                 print("[IA] Ram: enviando contexto aos provedores.")
                 answer, use_sticker, ram_note_included, promise_ids = await asyncio.to_thread(
                     ctx["generate_ram_response"], user_id, message.author.display_name,
-                    social_targets, channel_id,
+                    social_targets, channel_id, previous_relationship,
                 )
             print(f"[TEMPO] Ram: geração/contexto={time.monotonic() - generation_started:.2f}s.")
             if note_for_rem:

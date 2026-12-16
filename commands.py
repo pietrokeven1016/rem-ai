@@ -307,3 +307,89 @@ async def handle_verify_social_command(message, memory_module):
         await message.reply(f"Não consegui atualizar o relato `{claim_id}`.", mention_author=False,
                             allowed_mentions=discord.AllowedMentions.none())
     return True
+
+
+async def handle_profile_command(message, memory_module, character="rem"):
+    """`!perfil @membro` — mostra o que a personagem lembra daquela pessoa.
+
+    Só administração. É o painel de observabilidade: relacionamento, marcas
+    emocionais, assuntos em aberto e consequências duradouras em um só lugar.
+    """
+    content = str(getattr(message, "content", "") or "").strip()
+    if not content.casefold().startswith("!perfil"):
+        return False
+
+    if not is_admin_user(getattr(message, "author", None)):
+        await message.reply(
+            "Você não tem permissão para usar este comando.",
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        return True
+
+    target = None
+    for mention in getattr(message, "mentions", None) or []:
+        if not getattr(mention, "bot", False):
+            target = mention
+            break
+    if target is None:
+        await message.reply(
+            "Marque a pessoa: `!perfil @membro`.",
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        return True
+
+    user_id = str(target.id)
+    name = getattr(target, "display_name", None) or getattr(target, "name", "membro")
+    label = "Rem" if str(character).casefold() == "rem" else "Ram"
+
+    def _safe(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as error:
+            print(f"[PERFIL] Falha em {getattr(fn, '__name__', fn)}: {type(error).__name__}")
+            return None
+
+    relationship = _safe(memory_module.get_relationship, user_id) or {}
+    memories = _safe(memory_module.get_emotional_memories_layered, character, user_id) or []
+    threads = _safe(memory_module.get_open_threads, character, user_id, 5) or []
+    consequences = _safe(memory_module.get_lasting_consequences, character, user_id, 5) or []
+    user_memory = _safe(memory_module.get_user_memory, user_id) or ""
+
+    trust = int(relationship.get("trust_score") or 50)
+    affinity = int(relationship.get("affinity_score") or 50)
+    irritation = int(relationship.get("irritation_score") or 0)
+    count = int(relationship.get("interaction_count") or 0)
+
+    lines = [
+        f"**Perfil de {name} — o que {label} lembra**",
+        f"Confiança {trust} · Afinidade {affinity} · Irritação {irritation} · "
+        f"{count} interação(ões)",
+    ]
+    if user_memory:
+        lines.append(f"\n**Memória pessoal:** {str(user_memory)[:300]}")
+
+    if memories:
+        lines.append("\n**Marcas emocionais:**")
+        for row in memories[:5]:
+            when = str(row.get("created_at") or "")[:10]
+            lines.append(f"- {when} · {row.get('kind')} ({row.get('intensity')}): "
+                         f"{str(row.get('summary') or '')[:120]}")
+
+    if consequences:
+        lines.append("\n**Consequências duradouras:**")
+        for row in consequences[:5]:
+            lines.append(f"- {str(row.get('consequence') or '')[:150]}")
+
+    if threads:
+        lines.append("\n**Assuntos em andamento:**")
+        for row in threads[:5]:
+            lines.append(f"- {str(row.get('topic') or '')[:140]}")
+
+    if not (user_memory or memories or consequences or threads):
+        lines.append("\n_Nada registrado sobre esta pessoa ainda._")
+
+    await message.reply("\n".join(lines)[:1900], mention_author=False,
+                        allowed_mentions=discord.AllowedMentions.none())
+    return True

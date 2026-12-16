@@ -271,7 +271,36 @@ Responda como Ram, com orgulho e convicção. Não invente promessas, conversas 
 """
 
 
-def build_turn_voice_guidance(character: str, latest_message: str) -> str:
+def detect_repetition(recent_answers, candidate: str | None = None,
+                      threshold: float = 0.7) -> str | None:
+    """Detecta quando a personagem está repetindo a mesma estrutura de frase.
+
+    Compara o começo das respostas recentes (as quatro primeiras palavras,
+    normalizadas). Devolve uma instrução para variar, ou None.
+    """
+    answers = [str(a or "").strip() for a in (recent_answers or []) if str(a or "").strip()]
+    if candidate:
+        answers = answers + [str(candidate)]
+    if len(answers) < 3:
+        return None
+
+    def opener(text):
+        words = re.findall(r"[a-zà-ú]+", text.casefold())
+        return " ".join(words[:4])
+
+    openers = [opener(a) for a in answers]
+    repeated = [o for o in set(openers) if openers.count(o) >= 3 and o.strip()]
+    if not repeated:
+        return None
+    return (
+        "VARIAÇÃO: você abriu as últimas respostas quase do mesmo jeito "
+        f"(\"{repeated[0]}...\"). Comece esta de outra forma e mude a estrutura da frase, "
+        "mantendo a personalidade."
+    )
+
+
+def build_turn_voice_guidance(character: str, latest_message: str,
+                              recent_answers=None) -> str:
     key = str(character or "").strip().casefold()
     if key not in {"rem", "ram"}:
         raise ValueError(f"Personagem desconhecida: {character!r}")
@@ -327,6 +356,9 @@ def build_turn_voice_guidance(character: str, latest_message: str) -> str:
         rules.append(
             "Voz de Ram: direta, orgulhosa, observadora e econômica. Sarcasmo nasce de um detalhe específico; não faça uma pergunta retórica para escapar da resposta."
         )
+    repetition = detect_repetition(recent_answers)
+    if repetition:
+        rules.append(repetition)
     return "DIREÇÃO PARA A MENSAGEM ATUAL:\n- " + "\n- ".join(rules)
 
 

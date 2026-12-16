@@ -152,8 +152,65 @@ $$;
 
 
 -- ---------------------------------------------------------------------
+-- 5b. Memória de grupo por canal
+-- ---------------------------------------------------------------------
+-- Quem costuma conversar em cada canal. Permite à personagem reconhecer
+-- um grupo recorrente ("a galera da madrugada") em vez de tratar cada
+-- canal como se fosse a primeira vez.
+
+create table if not exists public.channel_members (
+    id            bigint generated always as identity primary key,
+    channel_id    text        not null,
+    user_id       text        not null,
+    user_name     text        not null default '',
+    message_count integer     not null default 0,
+    first_seen_at timestamptz not null default now(),
+    last_seen_at  timestamptz not null default now(),
+    unique (channel_id, user_id)
+);
+
+create index if not exists idx_channel_members_channel
+    on public.channel_members (channel_id, last_seen_at desc);
+
+alter table public.channel_members enable row level security;
+revoke all on public.channel_members from anon, authenticated;
+grant all on public.channel_members to service_role;
+
+
+-- ---------------------------------------------------------------------
 -- 6. Triggers de updated_at nas tabelas novas
 -- ---------------------------------------------------------------------
+-- As funções abaixo vivem no schema.sql, que só é rodado em projeto novo.
+-- A v8 as cria aqui também (create or replace, idempotente) para não
+-- depender de o banco ter sido criado pelo schema.sql.
+
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+    new.updated_at = now();
+    return new;
+end;
+$$;
+
+create or replace function public.apply_updated_at_trigger(table_name text)
+returns void
+language plpgsql
+as $$
+begin
+    execute format(
+        'drop trigger if exists trg_%1$s_updated_at on public.%1$I;',
+        table_name
+    );
+    execute format(
+        'create trigger trg_%1$s_updated_at before update on public.%1$I
+         for each row execute function public.set_updated_at();',
+        table_name
+    );
+end;
+$$;
+
 select public.apply_updated_at_trigger('lasting_consequences');
 select public.apply_updated_at_trigger('open_threads');
 

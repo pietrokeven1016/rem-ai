@@ -78,6 +78,20 @@ def detect_emotional_signal(message: str) -> dict | None:
     return None
 
 
+# Frases que mostram que o assunto pendente se resolveu.
+_THREAD_CLOSERS = re.compile(
+    r"\b(?:j[aá] resolvi|deu certo|n[aã]o precisa mais|n[aã]o tem mais problema|"
+    r"j[aá] falei com|consegui resolver|passou|acabou o problema|"
+    r"esquece aquilo|deixa pra l[aá]|j[aá] era)\b",
+    re.I,
+)
+
+
+def detect_thread_closer(message: str) -> bool:
+    """True quando a mensagem indica que o assunto pendente se encerrou."""
+    return bool(_THREAD_CLOSERS.search(str(message or "")))
+
+
 def detect_thread_opener(message: str) -> str | None:
     """Devolve o assunto que ficou em aberto, ou None."""
     text = str(message or "").strip()
@@ -119,6 +133,35 @@ def consequences_from_relationship(character: str, relationship: dict | None) ->
             "sem pedir licença."
         )
     return out
+
+
+def consequence_from_band_change(character: str, old_band: str,
+                                 new_band: str, event: str = "") -> str | None:
+    """Frase permanente quando a relação piora de faixa.
+
+    Só gera consequência para piora — melhora já é refletida pela própria
+    pontuação e não precisa virar uma frase de cobrança.
+    """
+    order = {"hostile": 0, "strained": 1, "neutral": 2, "friendly": 3, "close": 4}
+    if old_band not in order or new_band not in order:
+        return None
+    if order[new_band] >= order[old_band]:
+        return None
+
+    name = "Rem" if str(character).casefold() == "rem" else "Ram"
+    if new_band == "hostile":
+        base = (f"{name} passou a tratar esta pessoa com frieza depois de uma ofensa séria; "
+                "não volta ao tom de antes sem uma mudança real de atitude.")
+    elif new_band == "strained":
+        base = (f"{name} ficou reservada com esta pessoa; evita intimidade e brincadeiras "
+                "até que a convivência melhore.")
+    elif new_band == "neutral":
+        base = f"{name} deixou de considerar esta pessoa próxima depois de um desentendimento."
+    else:
+        return None
+    if event:
+        base = f"{base} (motivo: {event})"
+    return base
 
 
 # ---------------------------------------------------------------------
@@ -211,6 +254,57 @@ def build_presence_context(character: str, channel_rows, current_user_id,
     return "\n".join(lines)
 
 
+def relationship_band_of(relationship: dict | None) -> str:
+    """Faixa da relação, importada sob demanda para não criar ciclo."""
+    from relationship_engine import relationship_band
+    return relationship_band(relationship)
+
+
+def build_return_context(character: str, relationship: dict | None,
+                         days_away: float | None) -> str:
+    """Linha de contexto quando a pessoa ficou dias sem falar."""
+    if days_away is None or days_away < 7:
+        return ""
+    name = "Rem" if str(character).casefold() == "rem" else "Ram"
+    days = int(days_away)
+    label = f"{days} dias" if days < 60 else f"{days // 30} mês(es)"
+    band = ""
+    if relationship:
+        try:
+            band = relationship_band_of(relationship)
+        except Exception:
+            band = ""
+    line = (
+        f"AUSÊNCIA: esta pessoa não falava com {name} há {label}. "
+        "Reconheça a volta de forma natural, sem cobrança e sem fingir que "
+        "foi ontem; não invente o que aconteceu nesse tempo."
+    )
+    if band in {"close", "friendly"}:
+        line += " A relação é boa, então pode demonstrar que sentiu falta."
+    elif band in {"strained", "hostile"}:
+        line += " A relação está desgastada: não trate a volta como reconciliação automática."
+    return line
+
+
+def build_channel_group_context(character: str, members, current_user_id) -> str:
+    """Quem costuma conversar neste canal, além de quem está falando agora."""
+    rows = [row for row in (members or [])
+            if str(row.get("user_id") or "") != str(current_user_id)]
+    if len(rows) < 2:
+        return ""
+    name = "Rem" if str(character).casefold() == "rem" else "Ram"
+    names = []
+    for row in rows[:5]:
+        label = str(row.get("user_name") or "").strip() or "membro"
+        names.append(f"{label} ({int(row.get('message_count') or 0)} mensagens)")
+    return (
+        f"QUEM COSTUMA CONVERSAR NESTE CANAL (além de quem fala agora):\n- "
+        + "\n- ".join(names)
+        + f"\nIsso indica um grupo recorrente. {name} pode tratar essas pessoas com a "
+        "familiaridade que já existe, sem inventar intimidade que não teve."
+    )
+
+
 def build_emotional_context(character: str, memories) -> str:
     """Monta o bloco de memórias emocionais sobre a pessoa."""
     rows = list(memories or [])
@@ -288,10 +382,13 @@ def build_threads_context(character: str, threads) -> str:
 
 def build_conversation_context(character, current_user_id, current_user_name,
                                channel_rows, relationship=None, memories=None,
-                               threads=None, consequences=None) -> str:
+                               threads=None, consequences=None,
+                               days_away=None, channel_members=None) -> str:
     """Junta todos os blocos em um único texto, omitindo o que estiver vazio."""
     blocks = [
         build_presence_context(character, channel_rows, current_user_id, current_user_name),
+        build_channel_group_context(character, channel_members, current_user_id),
+        build_return_context(character, relationship, days_away),
         build_consequences_context(character, consequences, relationship),
         build_emotional_context(character, memories),
         build_threads_context(character, threads),

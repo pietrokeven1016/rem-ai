@@ -25,7 +25,7 @@ begin
         'ram_conversation_history', 'ram_user_memory', 'ram_user_relationships',
         'ram_social_memory', 'ram_private_diary', 'sisters_shared_memory',
         'character_promises', 'emotional_memories', 'lasting_consequences',
-        'open_threads'
+        'open_threads', 'channel_members'
     ]
     loop
         if exists (

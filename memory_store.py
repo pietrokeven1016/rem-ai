@@ -5,7 +5,7 @@ peculiaridades de cada personagem. Isso mantém regras idênticas sem misturar d
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 
@@ -294,6 +294,51 @@ class CharacterMemory:
     # Os métodos recebem a personagem ('rem'/'ram') porque as tabelas são
     # compartilhadas e separadas por coluna, não por tabela.
 
+    def register_channel_member(self, channel_id, user_id, user_name):
+        """Marca presença da pessoa no canal, somando a contagem de mensagens."""
+        if not channel_id:
+            return None
+        channel_id, user_id = str(channel_id), str(user_id)
+        current = (
+            self.client.table("channel_members")
+            .select("id, message_count")
+            .eq("channel_id", channel_id).eq("user_id", user_id)
+            .limit(1).execute()
+        ).data or []
+        now = self.now_iso()
+        if current:
+            row = current[0]
+            self.client.table("channel_members").update({
+                "message_count": int(row.get("message_count") or 0) + 1,
+                "last_seen_at": now,
+                "user_name": str(user_name or "")[:100],
+            }).eq("id", row.get("id")).execute()
+            return row.get("id")
+        inserted = self.client.table("channel_members").insert({
+            "channel_id": channel_id,
+            "user_id": user_id,
+            "user_name": str(user_name or "")[:100],
+            "message_count": 1,
+            "first_seen_at": now,
+            "last_seen_at": now,
+        }).select("id").execute().data or []
+        return inserted[0].get("id") if inserted else None
+
+    def get_channel_members(self, channel_id, limit=8, days=30):
+        """Quem costuma conversar neste canal, dos mais ativos para os menos."""
+        if not channel_id:
+            return []
+        cutoff = datetime.now(timezone.utc) - timedelta(days=float(days))
+        result = (
+            self.client.table("channel_members")
+            .select("user_id, user_name, message_count, last_seen_at")
+            .eq("channel_id", str(channel_id))
+            .gte("last_seen_at", cutoff.isoformat())
+            .order("message_count", desc=True)
+            .limit(max(1, min(int(limit), 20))).execute()
+        )
+        return result.data or []
+
     def save_emotional_memory(self, character, user_id, user_name, kind,
                               summary, intensity=1, channel_id=None,
                               source_text=None):
@@ -317,16 +362,56 @@ class CharacterMemory:
         rows = result.data or []
         return rows[0].get("id") if rows else None
 
-    def get_emotional_memories(self, character, user_id, limit=6):
+    def get_emotional_memories(self, character, user_id, limit=6,
+                               recent_days=None, strong_min_intensity=None):
+        """Marcas emocionais da pessoa.
+
+        Com `recent_days`, filtra por data (usado para o bloco "recente").
+        Sem filtro, devolve as mais recentes — o chamador combina com as
+        marcantes de qualquer época.
+        """
         character = str(character or "").casefold()
-        result = (
+        query = (
             self.client.table("emotional_memories")
             .select("kind, intensity, summary, created_at")
             .eq("character", character).eq("user_id", str(user_id))
-            .order("created_at", desc=True)
-            .limit(max(1, min(int(limit), 20))).execute()
         )
+        if recent_days is not None:
+            cutoff = datetime.now(timezone.utc) - timedelta(days=float(recent_days))
+            query = query.gte("created_at", cutoff.isoformat())
+        if strong_min_intensity is not None:
+            query = query.gte("intensity", int(strong_min_intensity))
+        result = query.order("created_at", desc=True).limit(
+            max(1, min(int(limit), 20))
+        ).execute()
         return result.data or []
+
+    def get_emotional_memories_layered(self, character, user_id,
+                                       recent_days=30, recent_limit=4,
+                                       strong_limit=3, strong_min_intensity=4):
+        """Combina marcas recentes com marcas fortes de qualquer época.
+
+        Assim uma desculpa de seis meses atrás não desaparece só porque
+        entraram quatro marcas novas.
+        """
+        recent = self.get_emotional_memories(
+            character, user_id, limit=recent_limit, recent_days=recent_days,
+        )
+        try:
+            strong = self.get_emotional_memories(
+                character, user_id, limit=strong_limit,
+                strong_min_intensity=strong_min_intensity,
+            )
+        except Exception:
+            strong = []
+        seen = {(row.get("summary"), row.get("created_at")) for row in recent}
+        merged = list(recent)
+        for row in strong:
+            key = (row.get("summary"), row.get("created_at"))
+            if key not in seen:
+                merged.append(row)
+                seen.add(key)
+        return merged
 
     def add_lasting_consequence(self, character, user_id, user_name,
                                 consequence, cause=None):
@@ -401,7 +486,9 @@ class CharacterMemory:
         rows = result.data or []
         return rows[0].get("id") if rows else None
 
-    def get_open_threads(self, character, user_id, limit=5, status="aberto"):
+    def get_open_threads(self, character, user_id, limit=5, status="aberto",
+                         max_age_days=None):
+        """Assuntos em andamento. Com max_age_days, ignora os antigos demais."""
         character = str(character or "").casefold()
         query = (
             self.client.table("open_threads")
@@ -410,10 +497,46 @@ class CharacterMemory:
         )
         if status:
             query = query.eq("status", status)
+        if max_age_days is not None:
+            cutoff = datetime.now(timezone.utc) - timedelta(days=float(max_age_days))
+            query = query.gte("last_touched_at", cutoff.isoformat())
         result = query.order("last_touched_at", desc=True).limit(
             max(1, min(int(limit), 20))
         ).execute()
         return result.data or []
+
+    def expire_old_threads(self, character, user_id, max_age_days=14):
+        """Encerra assuntos que ninguém tocou há mais de max_age_days."""
+        try:
+            old = self.get_open_threads(character, user_id, limit=20)
+        except Exception:
+            return 0
+        cutoff = datetime.now(timezone.utc) - timedelta(days=float(max_age_days))
+        closed = 0
+        for row in old:
+            touched = row.get("last_touched_at")
+            if not touched:
+                continue
+            try:
+                when = datetime.fromisoformat(str(touched).replace("Z", "+00:00"))
+            except (ValueError, TypeError):
+                continue
+            if when < cutoff:
+                self.touch_open_thread(row.get("id"), status="encerrado")
+                closed += 1
+        return closed
+
+    def close_open_threads(self, character, user_id):
+        """Encerra todos os assuntos abertos desta pessoa (ela disse que resolveu)."""
+        try:
+            open_rows = self.get_open_threads(character, user_id, limit=20)
+        except Exception:
+            return 0
+        closed = 0
+        for row in open_rows:
+            self.touch_open_thread(row.get("id"), status="encerrado")
+            closed += 1
+        return closed
 
     def touch_open_thread(self, thread_id, status="aberto"):
         self.client.table("open_threads").update({

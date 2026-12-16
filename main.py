@@ -27,6 +27,7 @@ from character_voice import (
     mentions_counterpart,
     clean_shared_event_evidence,
 )
+import relationship_engine
 from relationship_engine import (
     classify_relationship_event,
     describe_relationship as describe_relationship_profile,
@@ -37,6 +38,7 @@ from stickers import StickerManager
 import presence_mood
 import promises
 import conversation_context
+import context_cache
 import social_memory
 import diary
 from social_memory import capture_mentioned_social_claims
@@ -46,6 +48,7 @@ from commands import (
     handle_admin_memory_panel,
     handle_my_promises_command,
     handle_verify_social_command,
+    handle_profile_command,
 )
 from bot_rem import handle_rem_message
 from bot_ram import handle_ram_message
@@ -114,6 +117,7 @@ async def admin_memory_slash_command(interaction: discord.Interaction):
 
 message_counts = {}
 user_locks = {}
+channel_locks = {}
 pending_memory_clears = {}
 
 last_activity_at = None
@@ -123,6 +127,7 @@ social_ping_task = None
 # Estado independente da Ram
 ram_message_counts = {}
 ram_user_locks = {}
+ram_channel_locks = {}
 ram_pending_memory_clears = {}
 ram_last_activity_at = None
 ram_last_rem_ping_attempt_at = 0.0
@@ -317,6 +322,7 @@ Memória anterior:
     memory.save_user_memory(
         user_id, new_memory[:1500], processed_through=processed_through
     )
+    context_cache.context_cache.invalidate_user(user_id)
     print(f"Memória da Rem atualizada para o usuário {user_id}")
     return True
 
@@ -386,18 +392,143 @@ def update_relationship_from_message(user_id, content, assume_directed=False):
     )
 
 
+_STOPWORDS = {
+    "a", "o", "e", "de", "da", "do", "que", "em", "um", "uma", "para", "com",
+    "nao", "não", "se", "voce", "você", "eu", "me", "minha", "meu", "muito",
+    "mais", "ja", "já", "por", "sobre", "como", "ele", "ela", "isso", "aqui",
+    "la", "lá", "bem", "foi", "era", "tem", "ter", "vou", "estou", "a",
+}
+
+
+def turn_temperature(latest_message, emotional_kind=None):
+    """Temperatura por tipo de turno: baixa para fato, alta para afeto.
+
+    Pergunta direta e factual precisa de precisão; brincadeira e conversa
+    emocional ganham com mais liberdade. O padrão continua 0.76.
+    """
+    if emotional_kind in {"afeto", "vulnerabilidade", "desculpa", "brincadeira"}:
+        return 0.88
+    if emotional_kind in {"ofensa", "decepcao"}:
+        return 0.72
+    text = str(latest_message or "")
+    factual = re.search(
+        r"\b(?:que horas|que dia|qual [eé]|quando|quantos|onde fica|"
+        r"quem [eé]|como se escreve|significa)\b", text, re.I,
+    )
+    if factual:
+        return 0.55
+    if len(text) < 40 and "?" not in text:
+        return 0.72
+    return 0.76
+
+
+# Teto do prompt de sistema, em caracteres (~3 mil tokens). O prompt cresceu
+# com os blocos de convivência; sem teto, casos extremos podem ficar caros e
+# empurrar a mensagem atual para fora da janela do modelo.
+MAX_SYSTEM_PROMPT_CHARS = 14000
+
+
+def trim_system_prompt(system_prompt, protected_markers=()):
+    """Corta blocos de menor prioridade quando o prompt passa do teto.
+
+    A ordem de corte é a inversa da importância: trechos antigos recuperados
+    e membros do canal saem primeiro; regras de resposta e memória pessoal
+    ficam. Trechos marcados em `protected_markers` nunca são cortados.
+    """
+    text = str(system_prompt or "")
+    if len(text) <= MAX_SYSTEM_PROMPT_CHARS:
+        return text
+
+    # Blocos que podem sair, do menos importante para o mais importante.
+    optional = (
+        "TRECHOS ANTIGOS RELACIONADOS AO ASSUNTO ATUAL",
+        "QUEM COSTUMA CONVERSAR NESTE CANAL",
+        "MARCAS EMOCIONAIS COM ESTA PESSOA",
+        "ASSUNTOS EM ANDAMENTO COM ESTA PESSOA",
+        "CONTEXTO SOCIAL ATRIBUÍDO",
+    )
+    for marker in optional:
+        if len(text) <= MAX_SYSTEM_PROMPT_CHARS:
+            break
+        if any(marker in protected for protected in protected_markers):
+            continue
+        start = text.find(marker)
+        if start < 0:
+            continue
+        end = text.find("\n\n", start + len(marker))
+        block = text[start:end if end > 0 else len(text)]
+        text = text.replace(block, "").strip()
+        print(f"[PROMPT] Bloco '{marker[:40]}' removido para caber no teto.")
+
+    if len(text) > MAX_SYSTEM_PROMPT_CHARS:
+        # Último recurso: corta o excedente pelo fim, preservando o começo
+        # (personagem e regras de resposta ficam no início).
+        text = text[:MAX_SYSTEM_PROMPT_CHARS]
+        print("[PROMPT] Prompt truncado no teto máximo.")
+    return text
+
+
+def _keywords(text):
+    """Palavras com conteúdo de uma frase, sem stopwords nem palavras curtas."""
+    words = re.findall(r"[0-9a-zà-ú]{4,}", str(text or "").casefold())
+    return {word for word in words if word not in _STOPWORDS}
+
+
+def relevant_history(user_id, current_message, memory_module, limit=4,
+                     scan=40, min_shared=2):
+    """Mensagens antigas que compartilham assunto com a mensagem atual.
+
+    Busca por palavra-chave, sem embedding: barato e suficiente para
+    recuperar "aquela conversa sobre o cachorro" dias depois.
+    """
+    target = _keywords(current_message)
+    if len(target) < min_shared:
+        return []
+    try:
+        history = memory_module.get_history(user_id)
+    except Exception as error:
+        print(f"[CONTEXTO] Falha ao buscar histórico por relevância: {type(error).__name__}")
+        return []
+    # Ignora as últimas mensagens: elas já estão no contexto imediato.
+    older = (history or [])[:-6] if len(history or []) > 6 else []
+    scored = []
+    for row in older[-scan:]:
+        shared = target & _keywords(row.get("content"))
+        if len(shared) >= min_shared:
+            scored.append((len(shared), row))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [row for _, row in scored[:limit]]
+
+
+def _days_since(timestamp):
+    """Dias corridos desde um timestamp ISO, ou None se não der para ler."""
+    if not timestamp:
+        return None
+    try:
+        when = datetime.fromisoformat(str(timestamp).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0.0, (datetime.now(timezone.utc) - when).total_seconds() / 86400)
+
+
 def record_conversation_signals(character, memory_module, user_id, user_name,
-                               content, channel_id=None):
-    """Registra o que a personagem deve carregar: marca emocional e assunto aberto.
+                               content, channel_id=None, previous_relationship=None):
+    """Registra o que a personagem deve carregar: marca emocional, assunto
+    aberto, assunto encerrado, consequência duradoura e ausência.
 
     Tudo local, sem chamada de IA. É conservador de propósito: só grava
     quando o sinal é claro (ver conversation_context.detect_*).
+
+    `previous_relationship` é o relacionamento ANTES da mensagem atual; é o
+    que permite detectar piora de faixa e registrar a consequência.
     """
     key = str(character or "").casefold()
     if key not in {"rem", "ram"}:
-        return {"emotion": None, "thread": None}
+        return {"emotion": None, "thread": None, "consequence": None}
 
-    result = {"emotion": None, "thread": None}
+    result = {"emotion": None, "thread": None, "consequence": None}
 
     signal = conversation_context.detect_emotional_signal(content)
     if signal:
@@ -424,24 +555,103 @@ def record_conversation_signals(character, memory_module, user_id, user_name,
         except Exception as error:
             print(f"[ASSUNTO] Falha ao abrir assunto de {key}: {type(error).__name__}: {str(error)[:160]}")
 
+    # A pessoa disse que o assunto pendente se resolveu.
+    if conversation_context.detect_thread_closer(content):
+        try:
+            closed = memory_module.close_open_threads(key, user_id)
+            if closed:
+                print(f"[ASSUNTO] {key.title()}: {closed} assunto(s) encerrado(s) pela própria pessoa.")
+        except Exception as error:
+            print(f"[ASSUNTO] Falha ao encerrar assuntos de {key}: {type(error).__name__}: {str(error)[:160]}")
+
+    # Assunto velho demais não deve continuar aparecendo no contexto.
+    try:
+        expired = memory_module.expire_old_threads(key, user_id, max_age_days=14)
+        if expired:
+            print(f"[ASSUNTO] {key.title()}: {expired} assunto(s) expirado(s).")
+    except Exception as error:
+        print(f"[ASSUNTO] Falha ao expirar assuntos de {key}: {type(error).__name__}: {str(error)[:160]}")
+
+    # Marca emocional forte merece consolidação na hora, sem esperar o contador.
+    if signal and int(signal.get("intensity") or 0) >= 4:
+        try:
+            updated_memory = update_long_term_memory(user_id) if key == "rem" else update_ram_long_term_memory(user_id)
+            if updated_memory:
+                print(f"[MEMÓRIA] {key.title()}: consolidada por marca emocional forte.")
+        except Exception as error:
+            print(f"[MEMÓRIA] Falha ao consolidar por evento ({key}): {type(error).__name__}: {str(error)[:160]}")
+
+    # Consequência duradoura quando a relação piora de faixa.
+    if previous_relationship:
+        try:
+            updated = memory_module.get_relationship(user_id)
+            old_band = relationship_engine.relationship_band(previous_relationship)
+            new_band = relationship_engine.relationship_band(updated)
+            phrase = conversation_context.consequence_from_band_change(
+                key, old_band, new_band, event=signal["kind"] if signal else "",
+            )
+            if phrase:
+                saved = memory_module.add_lasting_consequence(
+                    key, user_id, user_name, phrase,
+                    cause=str(content)[:300],
+                )
+                if saved:
+                    result["consequence"] = phrase
+                    print(f"[CONSEQUÊNCIA] {key.title()}: {old_band} -> {new_band}; registrada.")
+        except Exception as error:
+            print(f"[CONSEQUÊNCIA] Falha ao registrar consequência de {key}: {type(error).__name__}: {str(error)[:160]}")
+
     try:
         social_memory.auto_confirm_own_claims(key, memory_module, user_id, content)
     except Exception as error:
         print(f"[SOCIAL] Falha na confirmação automática: {type(error).__name__}: {str(error)[:160]}")
 
+    # Qualquer coisa gravada aqui muda o contexto daquela pessoa.
+    if any(result.values()):
+        context_cache.context_cache.invalidate_user(user_id)
+
     return result
 
 
+def _safe_relationship(memory_module, user_id):
+    try:
+        return memory_module.get_relationship(user_id)
+    except Exception:
+        return None
+
+
 def build_convivial_context(character, memory_module, user_id, user_name,
-                            channel_id, relationship=None):
-    """Contexto de convivência: quem está na conversa, emoções, consequências e assuntos."""
+                            channel_id, relationship=None,
+                            previous_relationship=None, use_cache=True):
+    """Contexto de convivência: quem está na conversa, emoções, consequências e assuntos.
+
+    O resultado fica em cache por 75 s. O relacionamento é passado por fora
+    (muda a cada mensagem), então não entra no valor cacheado: só os blocos
+    que dependem de consultas caras são reaproveitados.
+    """
+    cache = context_cache.context_cache
+    if use_cache:
+        cached = cache.get(character, f"{user_id}", f"{channel_id}:convivial")
+        if cached is not None:
+            try:
+                channel_rows, memories, threads, consequences, channel_members = json.loads(cached)
+            except Exception:
+                cached = None
+        if cached is not None:
+            relationship = relationship or _safe_relationship(memory_module, user_id)
+            return conversation_context.build_conversation_context(
+                character, user_id, user_name, channel_rows,
+                relationship=relationship, memories=memories, threads=threads,
+                consequences=consequences, days_away=None,
+                channel_members=channel_members,
+            )
     try:
         channel_rows = memory_module.get_channel_history(channel_id, limit=20)
     except Exception as error:
         print(f"[CONVIVÊNCIA] Falha ao ler o canal: {type(error).__name__}: {str(error)[:160]}")
         channel_rows = []
     try:
-        memories = memory_module.get_emotional_memories(character, user_id, limit=5)
+        memories = memory_module.get_emotional_memories_layered(character, user_id)
     except Exception as error:
         print(f"[CONVIVÊNCIA] Falha ao ler marcas emocionais: {type(error).__name__}")
         memories = []
@@ -455,15 +665,49 @@ def build_convivial_context(character, memory_module, user_id, user_name,
     except Exception as error:
         print(f"[CONVIVÊNCIA] Falha ao ler consequências: {type(error).__name__}")
         consequences = []
+    try:
+        channel_members = memory_module.get_channel_members(channel_id, limit=6)
+    except Exception as error:
+        print(f"[CONVIVÊNCIA] Falha ao ler membros do canal: {type(error).__name__}")
+        channel_members = []
+
     if relationship is None:
         try:
             relationship = memory_module.get_relationship(user_id)
         except Exception:
             relationship = None
+
+    # A ausência é medida ANTES de register_interaction, que já atualizou o campo.
+    days_away = None
+    try:
+        days_away = _days_since((previous_relationship or {}).get("last_interaction_at"))
+    except Exception:
+        days_away = None
+
+    # Irritação cai com o tempo sem interação negativa; confiança e afinidade não.
+    try:
+        decay = relationship_engine.decay_irritation(relationship, days_away)
+        if decay:
+            memory_module.update_relationship(user_id, irritation_delta=-decay)
+            relationship = memory_module.get_relationship(user_id)
+            print(f"[RELAÇÃO] {character}: irritação reduzida em {decay} após "
+                  f"{int(days_away or 0)} dia(s) sem interação.")
+    except Exception as error:
+        print(f"[RELAÇÃO] Falha no decaimento de irritação: {type(error).__name__}: {str(error)[:160]}")
+
+    if use_cache:
+        try:
+            cache.set(character, f"{user_id}", f"{channel_id}:convivial",
+                      json.dumps([channel_rows, memories, threads,
+                                  consequences, channel_members], default=str))
+        except Exception:
+            pass
+
     return conversation_context.build_conversation_context(
         character, user_id, user_name, channel_rows,
         relationship=relationship, memories=memories, threads=threads,
-        consequences=consequences,
+        consequences=consequences, days_away=days_away,
+        channel_members=channel_members,
     )
 
 
@@ -730,7 +974,8 @@ def _admin_memory_prompt_section(character, user_id):
     )
 
 
-def generate_response(user_id, person_name=None, social_targets=None, channel_id=None):
+def generate_response(user_id, person_name=None, social_targets=None, channel_id=None,
+                      previous_relationship=None):
     user_memory = memory.get_user_memory(user_id)
     relationship = memory.get_relationship(user_id)
     history = memory.get_history(user_id)
@@ -765,7 +1010,8 @@ def generate_response(user_id, person_name=None, social_targets=None, channel_id
         system_prompt += "\n\nEPISÓDIOS VERIFICADOS DISPONÍVEIS:\n" + "\n".join(
             f"- {str(item.get('memory_value') or '')[:500]}" for item in verified_episodes
         ) + "\nUse somente estes episódios quando a pergunta pedir uma lembrança concreta."
-    system_prompt += "\n\n" + build_turn_voice_guidance("rem", latest_message)
+    recent_answers = [row.get("content") for row in (history or []) if row.get("role") == "assistant"][-4:]
+    system_prompt += "\n\n" + build_turn_voice_guidance("rem", latest_message, recent_answers)
     system_prompt += """
 
 REGRAS DE RESPOSTA DE REM
@@ -795,7 +1041,8 @@ A figurinha pensativa deve ser usada somente em reflexão, dúvida ou ponderaç�
         system_prompt += "\n\n" + social_context
 
     convivial = build_convivial_context("rem", memory, user_id, person_name,
-                                        channel_id, relationship)
+                                        channel_id, relationship,
+                                        previous_relationship)
     if convivial:
         system_prompt += "\n\n" + convivial
 
@@ -831,13 +1078,27 @@ A figurinha pensativa deve ser usada somente em reflexão, dúvida ou ponderaç�
         except Exception as error:
             print("[DIÁRIO] Falha ao recuperar diário da Rem:", type(error).__name__)
 
+    related = relevant_history(user_id, latest_message, memory)
+    if related:
+        system_prompt += (
+            "\n\nTRECHOS ANTIGOS RELACIONADOS AO ASSUNTO ATUAL "
+            "(recuperados por palavra-chave; podem estar fora de contexto):\n"
+            + "\n".join(
+                f"- {str(row.get('content') or '')[:200]}" for row in related
+            )
+            + "\nUse apenas se realmente ajudar a continuidade; não invente ligação entre eles."
+        )
+        print(f"[CONTEXTO] Rem: {len(related)} trecho(s) antigo(s) relacionados recuperados.")
+
     user_prompt = (
         "Responda à mensagem atual. Use turnos anteriores apenas para referências e continuidade; "
         "se o assunto mudou, deixe o anterior de lado.\n\nMENSAGEM ATUAL DO MEMBRO:\n"
         + latest_message[:1600]
     )
     print("[IA] Rem: iniciando geração; fallback de provedores habilitado.")
-    raw = call_ai(system_prompt, user_prompt, temperature=0.76, max_output_tokens=320,
+    system_prompt = trim_system_prompt(system_prompt)
+    temperature = turn_temperature(latest_message)
+    raw = call_ai(system_prompt, user_prompt, temperature=temperature, max_output_tokens=320,
                   conversation_history=conversation_history)
     print(f"[IA] Rem: {'resposta recebida' if raw else 'nenhum provedor retornou resposta'}.")
     answer, use_sticker = parse_character_response(raw, person_name, "Rem")
@@ -1576,6 +1837,7 @@ Memória anterior:
     memory_ram.save_user_memory(
         user_id, result[:1500], processed_through=processed_through
     )
+    context_cache.context_cache.invalidate_user(user_id)
     print(f"Memória da Ram atualizada para o usuário {user_id}")
     return True
 
@@ -1598,7 +1860,8 @@ def update_ram_relationship_from_message(user_id, content, assume_directed=True)
     )
 
 
-def generate_ram_response(user_id, person_name=None, social_targets=None, channel_id=None):
+def generate_ram_response(user_id, person_name=None, social_targets=None, channel_id=None,
+                          previous_relationship=None):
     """Gera resposta de Ram; retorna texto, sticker, recado lido e promessas para marcar."""
     rel = memory_ram.get_relationship(user_id)
     user_memory = memory_ram.get_user_memory(user_id)
@@ -1638,10 +1901,11 @@ def generate_ram_response(user_id, person_name=None, social_targets=None, channe
     if ram_social:
         system_prompt += "\n\n" + ram_social
     ram_convivial = build_convivial_context("ram", memory_ram, user_id, person_name,
-                                            channel_id, rel)
+                                            channel_id, rel, previous_relationship)
     if ram_convivial:
         system_prompt += "\n\n" + ram_convivial
-    system_prompt += "\n\n" + build_turn_voice_guidance("ram", latest_message)
+    ram_recent_answers = [row.get("content") for row in (history or []) if row.get("role") == "assistant"][-4:]
+    system_prompt += "\n\n" + build_turn_voice_guidance("ram", latest_message, ram_recent_answers)
     system_prompt += """
 
 REGRAS DE RESPOSTA DE RAM
@@ -1708,8 +1972,10 @@ A figurinha de deboche deve ser usada somente quando a fala realmente contiver i
         "se o assunto mudou, deixe o anterior de lado.\n\nMENSAGEM ATUAL DO MEMBRO:\n"
         + latest_message[:1600]
     )
+    system_prompt = trim_system_prompt(system_prompt)
     print("[IA] Ram: iniciando geração; fallback de provedores habilitado.")
-    raw = call_ai(system_prompt, user_prompt, temperature=0.76, max_output_tokens=300,
+    raw = call_ai(system_prompt, user_prompt, temperature=turn_temperature(latest_message),
+                  max_output_tokens=300,
                   conversation_history=conversation_history)
     print(f"[IA] Ram: {'resposta recebida' if raw else 'nenhum provedor retornou resposta'}.")
     answer, use_sticker = parse_character_response(raw, person_name, "Ram")
