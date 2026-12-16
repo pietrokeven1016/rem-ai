@@ -121,11 +121,117 @@ def remove_shared_user_contributions(user_id):
 
 
 def get_verified_sister_episodes(limit=6):
-    rows = get_shared_sisters_memory(limit=80)
-    verified = [
-        row for row in rows
-        if str(row.get("memory_key") or "").startswith("verified_episode:")
-        and row.get("created_by") == "admin_verified"
+    result = (
+        supabase.table("sisters_shared_memory")
+        .select("memory_key, memory_value, source_user_id, created_by, created_at, updated_at")
+        .like("memory_key", "verified_episode:%")
+        .eq("created_by", "admin_verified")
+        .order("updated_at", desc=True)
+        .limit(max(1, min(int(limit), 12)))
+        .execute()
+    )
+    return [
+        row for row in (result.data or [])
+        if str(row.get("memory_value") or "").strip()
+    ]
+
+
+# Memórias episódicas inseridas pelo administrador. São armazenadas na tabela
+# compartilhada já existente, mas isoladas por personagem e usuário Discord.
+ADMIN_MEMORY_PREFIX = "admin_memory"
+
+
+def _admin_memory_scope(character, user_id):
+    character = str(character or "").strip().casefold()
+    user_id = str(user_id or "").strip()
+    if character not in {"rem", "ram"}:
+        raise ValueError("Personagem precisa ser 'rem' ou 'ram'.")
+    if not user_id.isdigit() or not 15 <= len(user_id) <= 22:
+        raise ValueError("Informe um ID Discord válido (15 a 22 dígitos).")
+    return character, user_id, f"{ADMIN_MEMORY_PREFIX}:{character}:{user_id}:"
+
+
+def get_admin_user_memories(character, user_id, limit=25):
+    """Lista fatos canônicos da personagem sobre um membro específico."""
+    _, _, prefix = _admin_memory_scope(character, user_id)
+    result = (
+        supabase.table("sisters_shared_memory")
+        .select("memory_key, memory_value, source_user_id, created_by, updated_at")
+        .like("memory_key", prefix + "%")
+        .eq("created_by", "admin_verified")
+        .order("updated_at", desc=True)
+        .limit(max(1, min(int(limit), 25)))
+        .execute()
+    )
+    return [
+        row for row in (result.data or [])
+        if str(row.get("memory_key") or "").startswith(prefix)
         and str(row.get("memory_value") or "").strip()
     ]
-    return verified[:max(1, min(int(limit), 12))]
+
+
+def add_admin_user_memory(character, user_id, memory_text):
+    """Cria uma lembrança confirmada, exclusiva da personagem e do usuário."""
+    import uuid
+
+    character, user_id, prefix = _admin_memory_scope(character, user_id)
+    value = str(memory_text or "").strip()
+    if not value:
+        raise ValueError("A lembrança não pode ficar vazia.")
+    if len(value) > 700:
+        raise ValueError("A lembrança deve ter no máximo 700 caracteres.")
+    key = prefix + uuid.uuid4().hex[:16]
+    now = _now_iso()
+    supabase.table("sisters_shared_memory").upsert({
+        "memory_key": key,
+        "memory_value": value,
+        "source_user_id": user_id,
+        "created_by": "admin_verified",
+        "updated_at": now,
+    }, on_conflict="memory_key").execute()
+    return {
+        "memory_key": key,
+        "memory_value": value,
+        "source_user_id": user_id,
+        "created_by": "admin_verified",
+        "updated_at": now,
+    }
+
+
+def update_admin_user_memory(character, user_id, memory_key, memory_text):
+    """Edita somente uma lembrança pertencente ao escopo informado."""
+    _, user_id, prefix = _admin_memory_scope(character, user_id)
+    key = str(memory_key or "").strip()
+    value = str(memory_text or "").strip()
+    if not key.startswith(prefix):
+        raise ValueError("A lembrança selecionada não pertence a este usuário/personagem.")
+    if not value:
+        raise ValueError("A lembrança não pode ficar vazia.")
+    if len(value) > 700:
+        raise ValueError("A lembrança deve ter no máximo 700 caracteres.")
+    result = (
+        supabase.table("sisters_shared_memory")
+        .update({"memory_value": value, "updated_at": _now_iso()})
+        .eq("memory_key", key)
+        .eq("source_user_id", user_id)
+        .eq("created_by", "admin_verified")
+        .select("memory_key, memory_value, source_user_id, created_by, updated_at")
+        .execute()
+    )
+    if not result.data:
+        raise ValueError("A lembrança não foi encontrada ou não pertence a este usuário.")
+    return result.data[0]
+
+
+def delete_admin_user_memory(character, user_id, memory_key):
+    """Apaga apenas uma lembrança administrativa do escopo selecionado."""
+    _, user_id, prefix = _admin_memory_scope(character, user_id)
+    key = str(memory_key or "").strip()
+    if not key.startswith(prefix):
+        raise ValueError("A lembrança selecionada não pertence a este usuário/personagem.")
+    supabase.table("sisters_shared_memory").delete().eq(
+        "memory_key", key
+    ).eq("source_user_id", user_id).eq(
+        "created_by", "admin_verified"
+    ).execute()
+    return True

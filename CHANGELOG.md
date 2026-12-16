@@ -47,3 +47,11 @@
 - Ajustes incrementais positivos/negativos; persistência usa as funções existentes do Supabase e respeita o intervalo 0–100.
 - A personalidade de cada personagem continua lendo seu próprio relacionamento, então Rem e Ram podem reagir de formas diferentes à mesma pessoa.
 - Adicionados testes automatizados para autorização, ajuste individual, ajuste próprio e limites.
+
+## Painel administrativo de memórias
+
+- Adicionado o comando slash `/painel` na conta Discord da Rem, com autorização exclusiva para `928304614594449459`.
+- Criado painel privado com seleção de personagem (Rem/Ram), seleção do usuário-alvo, cadastro, consulta, edição e exclusão de lembranças.
+- Memórias administrativas persistidas em `sisters_shared_memory`, com chaves isoladas por personagem e usuário, sem nova migração.
+- O contexto de cada personagem carrega somente as lembranças administrativas vinculadas ao usuário com quem ela está falando e as trata como acontecimentos já vividos na continuidade do roleplay.
+- Mantida também a forma de texto `/painel` como alternativa ao slash command oficial.

@@ -176,3 +176,32 @@ async def handle_my_promises_command(message, character: str, promise_module):
         print(f"[PROMESSA] Falha ao listar promessas de {character}: {type(error).__name__}: {str(error)[:160]}")
         await message.reply("Não consegui consultar suas promessas agora.", mention_author=False, allowed_mentions=discord.AllowedMentions.none())
     return True
+
+
+async def handle_admin_memory_panel(message, memory_module):
+    """Abre o painel privado de memórias, restrito ao proprietário."""
+    content = str(getattr(message, "content", "") or "").strip()
+    if content.casefold() != "/painel":
+        return False
+
+    if str(getattr(getattr(message, "author", None), "id", "")) != RELATIONSHIP_ADMIN_ID:
+        await message.reply(
+            "Você não tem permissão para abrir o painel administrativo.",
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        print(f"[ADMIN MEMÓRIAS] Tentativa não autorizada por {getattr(message.author, 'id', 'desconhecido')}.")
+        return True
+
+    try:
+        from admin_memory_panel import send_admin_memory_panel
+        await send_admin_memory_panel(message, memory_module)
+        print(f"[ADMIN MEMÓRIAS] Painel aberto por {message.author.id}.")
+    except Exception as error:
+        print(f"[ADMIN MEMÓRIAS] Falha ao abrir painel: {type(error).__name__}: {str(error)[:250]}")
+        await message.reply(
+            "Não consegui abrir o painel. Verifique se a versão instalada do discord.py é 2.7.1 e tente novamente.",
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+    return True

@@ -17,7 +17,7 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `presence_mood.py` — humor e status por horário, sem chamada extra de IA.
 - `stickers.py` — envio nativo de stickers e cooldowns independentes.
 - `spontaneous.py` — conversas, pings e follow-ups agendados.
-- `commands.py` — comandos administrativos e de promessas.
+- `commands.py` / `admin_memory_panel.py` — comandos administrativos e painel interativo de memórias.
 - `routing.py` — roteamento de chamadas à Ram.
 - `tests/` — testes locais.
 
@@ -78,12 +78,17 @@ Ram:
 - `!ram_sem_mencoes` / `!ram_aceitar_mencoes`
 - `!ram_minhas_promessas`
 
-Admin:
+Admin (somente o ID `928304614594449459`):
+- `/painel` — comando slash da conta Rem que abre o painel privado de memórias. Também aceita a mensagem de texto `/painel` como alternativa. Na primeira inicialização, a publicação do comando global pode levar alguns minutos para aparecer no Discord.
+  - Selecione Rem ou Ram, defina o ID do usuário-alvo, adicione lembranças e liste/edite/exclua os registros.
+  - Cada registro é salvo no Supabase separado por personagem e usuário. A personagem correspondente recebe esses fatos como acontecimentos já vividos na continuidade do roleplay.
+  - O padrão do usuário-alvo é você mesmo (`928304614594449459`). Para outra pessoa, informe o ID Discord dela.
 - `!admin_relacoes [@membro ou ID]` (consulta; disponível para todos; resultado por DM)
 - `!admin_relacoes ajustar @membro rem confianca +20` (alteração exclusiva do ID `928304614594449459`)
 - Atributos: `confianca`, `afinidade`, `irritacao`; valores com sinal, como `+15` ou `-10`.
 - Personagem: `rem` ou `ram`. Use `eu` no lugar do membro para ajustar seu próprio relacionamento.
 - Os valores são limitados a 0–100 e salvos na tabela individual de cada personagem no Supabase.
+- As lembranças do `/painel` usam a tabela existente `sisters_shared_memory` e não exigem migração SQL adicional.
 
 O reset de conversa remove apenas o histórico curto da personagem com o autor. A limpeza completa remove os dados pessoais e o relacionamento daquele membro com aquela personagem, além de registros atribuídos que possam ser identificados com segurança.
 

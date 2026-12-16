@@ -64,6 +64,10 @@ async def handle_rem_message(message, ctx):
     request_started = time.monotonic()
 
     async with lock:
+        # O painel é atendido somente pelo bot da Rem para evitar respostas duplicadas
+        # quando as duas contas estão conectadas ao mesmo servidor/canal.
+        if await ctx["handle_admin_memory_panel"](message, ctx["memory_ram"]):
+            return
         if await ctx["handle_admin_relations_command"](message, ctx["memory"], ctx["memory_ram"]):
             return
         if await ctx["handle_my_promises_command"](message, "rem", ctx["promises"]):

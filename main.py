@@ -39,7 +39,7 @@ import promises
 import social_memory
 import diary
 from social_memory import capture_mentioned_social_claims
-from commands import handle_admin_relations_command, handle_my_promises_command
+from commands import RELATIONSHIP_ADMIN_ID, handle_admin_relations_command, handle_admin_memory_panel, handle_my_promises_command
 from bot_rem import handle_rem_message
 from bot_ram import handle_ram_message
 from routing import is_calling_ram_by_name
@@ -77,6 +77,33 @@ def build_discord_intents():
 
 bot = discord.Client(intents=build_discord_intents())
 ram_bot = discord.Client(intents=build_discord_intents())
+admin_command_tree = discord.app_commands.CommandTree(bot)
+admin_commands_synced = False
+
+
+@admin_command_tree.command(
+    name="painel",
+    description="Abre o painel privado para gerenciar as memórias de Rem e Ram.",
+)
+async def admin_memory_slash_command(interaction: discord.Interaction):
+    if str(interaction.user.id) != RELATIONSHIP_ADMIN_ID:
+        await interaction.response.send_message(
+            "Você não tem permissão para abrir o painel administrativo.",
+            ephemeral=True,
+        )
+        print(f"[ADMIN MEMÓRIAS] Slash command negado para {interaction.user.id}.")
+        return
+    try:
+        from admin_memory_panel import create_admin_memory_panel
+        embed, view = create_admin_memory_panel(interaction.user.id, memory_ram)
+        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        print(f"[ADMIN MEMÓRIAS] Slash command aberto por {interaction.user.id}.")
+    except Exception as error:
+        print(f"[ADMIN MEMÓRIAS] Falha no slash command: {type(error).__name__}: {str(error)[:250]}")
+        await interaction.response.send_message(
+            "Não consegui abrir o painel. Verifique a conexão com o Supabase e tente novamente.",
+            ephemeral=True,
+        )
 
 message_counts = {}
 user_locks = {}
@@ -592,6 +619,29 @@ def split_latest_user_turn(history, max_context_messages=6):
     return previous, latest
 
 
+def _admin_memory_prompt_section(character, user_id):
+    """Inclui lembranças canônicas do painel apenas para o membro relacionado."""
+    try:
+        rows = memory_ram.get_admin_user_memories(character, user_id, limit=25)
+    except Exception as error:
+        print(f"[ADMIN MEMÓRIAS] Falha ao carregar registros de {character}: {type(error).__name__}")
+        return ""
+    facts = [str(row.get("memory_value") or "").strip()[:700] for row in rows]
+    facts = [fact for fact in facts if fact]
+    if not facts:
+        return ""
+    return (
+        "\n\nMEMÓRIAS CANÔNICAS DESTA PERSONAGEM SOBRE ESTE MEMBRO — FATOS CONFIRMADOS:\n"
+        + "\n".join(f"- {fact}" for fact in facts)
+        + "\n\nREGRA DE CONTINUIDADE: estes registros foram definidos como acontecimentos já vividos "
+          "por você com este membro dentro da história/roleplay. Considere-os lembranças pessoais "
+          "verdadeiras da sua própria trajetória; pode recordá-los naturalmente em primeira pessoa "
+          "e reagir com sentimentos coerentes. Não diga que vieram de um painel, de um administrador "
+          "ou de um banco de dados. Não contradiga esses registros e não invente detalhes específicos "
+          "que não estejam descritos. Eles são separados das memórias da outra personagem."
+    )
+
+
 def generate_response(user_id, person_name=None, social_targets=None):
     user_memory = memory.get_user_memory(user_id)
     relationship = memory.get_relationship(user_id)
@@ -650,6 +700,7 @@ A figurinha pensativa deve ser usada somente em reflexão, dúvida ou ponderaç�
             "\n\nMEMÓRIA PESSOAL SOBRE ESTE MEMBRO (só o que ele compartilhou; não são fatos sobre as irmãs):\n"
             + user_memory[:1500]
         )
+    system_prompt += _admin_memory_prompt_section("rem", user_id)
 
     social_context = social_memory.build_social_context("rem", social_targets, memory)
     if social_context:
@@ -1328,9 +1379,16 @@ async def maybe_sister_interjection(responding_sister, channel, user_message, ma
 
 @bot.event
 async def on_ready():
-    global spontaneous_task, social_ping_task, last_activity_at
+    global spontaneous_task, social_ping_task, last_activity_at, admin_commands_synced
 
     print(f"Rem está online como {bot.user}")
+    if not admin_commands_synced:
+        try:
+            await admin_command_tree.sync()
+            admin_commands_synced = True
+            print("Comando slash /painel sincronizado na conta da Rem.")
+        except Exception as error:
+            print("Falha ao sincronizar /painel:", type(error).__name__, str(error)[:250])
     print(
         "[INTENTS] Rem: "
         f"guilds={bot.intents.guilds}, messages={bot.intents.messages}, "
@@ -1507,6 +1565,7 @@ A figurinha de deboche deve ser usada somente quando a fala realmente contiver i
             "\n\nMEMÓRIA PESSOAL SOBRE ESTE MEMBRO (só informações que ele compartilhou):\n"
             + user_memory[:1500]
         )
+    system_prompt += _admin_memory_prompt_section("ram", user_id)
 
     social_context = social_memory.build_social_context("ram", social_targets, memory_ram)
     if social_context:
