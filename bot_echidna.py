@@ -46,9 +46,13 @@ async def handle_echidna_message(message, ctx):
         print("[MENSAGEM IGNORADA] Echidna: tipo de canal não suportado.")
         return
     if message.channel.name != ctx["ECHIDNA_CHANNEL_NAME"]:
+        # Diz os dois nomes: sem isso não dá para saber o que corrigir.
         print(
             f"[MENSAGEM IGNORADA] Echidna: canal {message.channel.name!r} "
-            "diferente do configurado."
+            f"diferente do configurado em ECHIDNA_CHANNEL_NAME "
+            f"({ctx['ECHIDNA_CHANNEL_NAME']!r}). "
+            f"Renomeie o canal para {ctx['ECHIDNA_CHANNEL_NAME']!r} "
+            f"ou mude a variável para {message.channel.name!r}."
         )
         return
     if not message.content.strip():
