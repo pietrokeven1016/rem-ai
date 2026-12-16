@@ -292,17 +292,38 @@ def test_post_arc6_guard_stays_quiet_inside_the_limit():
     assert cv.echidna_post_arc6_guard("bom dia") == ""
 
 
-def test_post_arc6_guard_forbids_inventing():
-    guard = cv.echidna_post_arc6_guard("arco 8").casefold()
-    assert "não invente" in guard or "nao invente" in guard
-
-
-def test_post_arc6_guard_says_it_is_a_secret():
-    """A reação é uma frase de segredo, não um discurso sobre lacunas."""
+def test_post_arc6_guard_demands_exactly_one_sentence():
     guard = cv.echidna_post_arc6_guard("o que acontece no arco 7").casefold()
+    assert "exatamente uma frase" in guard
     assert "segredo" in guard
-    assert "uma frase" in guard
-    assert "duas, no máximo" in guard
+
+
+def test_guard_forbids_talking_about_its_own_limit():
+    """Ela não pode soar como um sistema com escopo documentado."""
+    guard = cv.echidna_post_arc6_guard("arco 9").casefold()
+    for proibido in ("meu conhecimento se estende", "me escapa",
+                     "tecido dos eventos", "livro da existência",
+                     "frustrante admitir", "me foge"):
+        assert proibido in guard, proibido
+    # O nome do limite nunca pode aparecer: o modelo copia o que lê.
+    assert "torre das plêiades" not in guard
+
+
+def test_guard_forbids_inventing():
+    guard = cv.echidna_post_arc6_guard("arco 8").casefold()
+    assert "inventar nome" in guard
+
+
+def test_guard_forbids_asking_back():
+    """A resposta ruim terminava em 'o que te faz acreditar...?'."""
+    guard = cv.echidna_post_arc6_guard("arco 10").casefold()
+    assert "fazer pergunta de volta" in guard
+    assert "está me testando" in guard
+
+
+def test_guard_forbids_the_second_sentence():
+    guard = cv.echidna_post_arc6_guard("arco 10").casefold()
+    assert "se você escrever duas, a segunda é sempre a errada" in guard
 
 
 def test_she_knows_return_by_death_but_does_not_spread_it():
@@ -379,20 +400,6 @@ def test_only_echidna_gets_the_exclusive_commands():
         names = set(sc._build_character_commands(character, {}))
         assert "laboratorio" not in names
         assert "explicar" not in names
-
-
-def test_guard_forbids_talking_about_its_own_limit():
-    """Ela não pode soar como um sistema com escopo documentado."""
-    guard = cv.echidna_post_arc6_guard("arco 9").casefold()
-    assert "meu conhecimento se estende" in guard
-    assert "torre das plêiades" in guard
-    assert "frustrante" in guard
-
-
-def test_guard_forbids_fishing_for_hints_about_the_future():
-    guard = cv.echidna_post_arc6_guard("arco 9").casefold()
-    assert "não peça pista sobre o futuro" in guard
-    assert "testando você" in guard
 
 
 def test_personality_says_the_gap_shows_by_silence():
