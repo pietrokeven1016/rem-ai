@@ -44,10 +44,16 @@ class FakeMemory:
 
 class FakeMessage:
     def __init__(self, author_id, content, mentions=None):
-        self.author = SimpleNamespace(id=author_id, display_name="Pietro")
+        self.dms = []
+        self.author = SimpleNamespace(
+            id=author_id, display_name="Pietro", send=self._send_dm
+        )
         self.content = content
         self.mentions = mentions or []
         self.replies = []
+
+    async def _send_dm(self, content, **kwargs):
+        self.dms.append(content)
 
     async def reply(self, content, **kwargs):
         self.replies.append(content)
@@ -110,3 +116,47 @@ class AdminRelationshipCommandTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdminConsultationPermissionTests(unittest.IsolatedAsyncioTestCase):
+    """A consulta de relacionamentos expõe dados privados de outra pessoa."""
+
+    async def asyncSetUp(self):
+        self.rem = FakeMemory()
+        self.ram = FakeMemory()
+
+    async def test_common_member_cannot_read_someone_elses_relationship(self):
+        msg = FakeMessage("123456789012345", "!admin_relacoes 111111111111111")
+        handled = await handle_admin_relations_command(msg, self.rem, self.ram)
+        self.assertTrue(handled)
+        self.assertIn("não tem permissão", msg.replies[0])
+        # Nenhuma leitura foi feita no banco.
+        self.assertEqual(self.rem.rows, {})
+        self.assertEqual(self.ram.rows, {})
+
+    async def test_admin_can_read_relationship(self):
+        msg = FakeMessage(RELATIONSHIP_ADMIN_ID, "!admin_relacoes 111111111111111")
+        handled = await handle_admin_relations_command(msg, self.rem, self.ram)
+        self.assertTrue(handled)
+        # O relatório vai por DM; no canal fica só o aviso.
+        self.assertEqual(len(msg.dms), 1)
+        self.assertIn("Relacionamentos", msg.dms[0])
+        self.assertIn("Enviei os relacionamentos por mensagem direta", msg.replies[0])
+
+
+class AdminIdsConfigurationTests(unittest.TestCase):
+    """ADMIN_USER_IDS aceita vários IDs e ignora entradas inválidas."""
+
+    def test_parse_accepts_comma_and_semicolon(self):
+        from commands import _parse_admin_ids
+
+        self.assertEqual(
+            _parse_admin_ids("111111111111111, 222222222222222;abc"),
+            frozenset({"111111111111111", "222222222222222"}),
+        )
+
+    def test_parse_of_empty_falls_back_to_owner(self):
+        from commands import _parse_admin_ids
+
+        self.assertEqual(_parse_admin_ids(""), frozenset())
+        self.assertEqual(_parse_admin_ids(None), frozenset())

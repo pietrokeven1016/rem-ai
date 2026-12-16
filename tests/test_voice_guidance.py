@@ -1,40 +1,59 @@
-"""Testes simples para a camada de orientação contextual de voz."""
-import ast
-import re
+"""Testes da orientação de voz por turno (`character_voice.build_turn_voice_guidance`).
+
+Os testes anteriores liam a função de `main.py`, onde ela não existe: em `main.py`
+o nome é apenas importado de `character_voice`, então o `next(...)` levantava
+`StopIteration` e o arquivo inteiro nem era coletado. Agora importamos o módulo
+real.
+
+As asserções também estavam presas a frases que foram reescritas ao longo da v7
+("duas explicações", "reserva artificial", "provocação amistosa" no singular).
+Elas foram trocadas por checagens do comportamento que o guia precisa garantir,
+não do texto exato.
+"""
+import sys
 from pathlib import Path
 
-SOURCE = Path(__file__).with_name("main.py").read_text(encoding="utf-8")
-TREE = ast.parse(SOURCE)
-NODE = next(node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name == "build_turn_voice_guidance")
-MODULE = ast.Module(body=[NODE], type_ignores=[])
-namespace = {"re": re}
-exec(compile(MODULE, "main.py", "exec"), namespace)
-build = namespace["build_turn_voice_guidance"]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from character_voice import build_turn_voice_guidance as build  # noqa: E402
 
 
 def test_ram_roswaal_mansion_question():
-    result = build("ram", "Ram, você gosta de trabalhar na mansão ou fica por Roswaal?")
-    assert "duas explicações" in result.lower()
+    result = build("ram", "Ram, você gosta de trabalhar na mansão ou fica por Roswaal?").lower()
+    # Deve dar uma posição, e não fugir com "depende" ou duas explicações paralelas.
+    assert "opinião" in result
+    assert "roswaal" in result
+    assert "não fuja definindo conceitos" in result
 
 
 def test_ram_about_rem_no_artificial_secrecy():
-    result = build("ram", "O que você pensa da Rem?")
-    assert "intimidade" in result.lower()
-    assert "reserva artificial" in result.lower()
+    result = build("ram", "O que você pensa da Rem?").lower()
+    assert "irmã" in result
+    assert "íntima" in result or "intimidade" in result
+    assert "não invente" in result
 
 
 def test_rem_about_sister():
-    result = build("rem", "O que é mais irritante na sua irmã Ram?")
-    assert "intimidade" in result.lower()
+    result = build("rem", "O que é mais irritante na sua irmã Ram?").lower()
+    assert "irmã" in result
+    assert "íntima" in result or "intimidade" in result
 
 
 def test_playful_tease():
-    result = build("ram", "Aposto que você não admite que estou certo.")
-    assert "provocação amistosa" in result.lower()
+    result = build("ram", "Aposto que você não admite que estou certo.").lower()
+    assert "provocação" in result
+    assert "amistos" in result
+
+
+def test_invalid_character_raises():
+    import pytest
+
+    with pytest.raises(ValueError):
+        build("subaru", "oi")
 
 
 if __name__ == "__main__":
-    tests = [test_ram_roswaal_mansion_question, test_ram_about_rem_no_artificial_secrecy, test_rem_about_sister, test_playful_tease]
-    for test in tests:
-        test()
-        print(f"PASS: {test.__name__}")
+    for name, test in sorted(globals().items()):
+        if name.startswith("test_") and callable(test):
+            test()
+            print(f"PASS: {name}")
