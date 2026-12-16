@@ -19,7 +19,7 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `spontaneous.py` — conversas, pings e follow-ups agendados.
 - `commands.py` / `admin_memory_panel.py` — comandos administrativos e painel interativo de memórias.
 - `routing.py` — roteamento de chamadas à Ram e à Echidna.
-- `tests/` — 260 testes locais (pytest ou unittest).
+- `tests/` — 265 testes locais (pytest ou unittest).
 - `supabase/` — esquema e migrações do banco, versionados.
 
 ## Variáveis obrigatórias

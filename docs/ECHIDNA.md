@@ -166,7 +166,8 @@ não limitação técnica.
 ## 7. Decisões tomadas
 
 1. **Personagem:** Echidna. A Beatrice fica adiada.
-2. **Conhecimento:** até o fim do **arco 4** — por causa de spoiler.
+2. **Conhecimento:** até o fim do **arco 6** — mas como **espectadora** dos
+   arcos 5 e 6, não como participante.
 3. **Canal:** exclusivo dela (`ECHIDNA_CHANNEL_NAME`, padrão `castelo-dos-sonhos`).
    Separada das irmãs, como pedido.
 4. **Miasma:** não aplicado. Só a sensação de desconforto, na voz dela.
@@ -174,14 +175,39 @@ não limitação técnica.
 
 ## 8. Como o spoiler é tratado
 
-Este servidor está no arco 3. A Echidna sabe até o arco 4. Então:
+Este servidor está no arco 3. A Echidna sabe até o arco 6 — mas o jeito como
+ela sabe é o que protege quem não terminou.
 
-- O bloco `ECHIDNA_KNOWLEDGE` entra no prompt **só** quando a pergunta pede
-  lore (bruxas, magia, espíritos, lugares, Roswaal…).
-- `echidna_spoiler_guard()` liga um aviso quando a pergunta toca em material
-  do arco 4 (Santuário, provações, passado da Emilia, Beatrice, morte dela,
-  Roswaal, imortalidade). O aviso manda ela **perguntar antes de revelar**.
-- O prompt proíbe explicitamente entregar de graça o que acontece no arco 4.
+### Ela é espectadora, não participante
+
+Ela **não viveu** os arcos 5 e 6. Ela os **observou**, como quem lê um livro
+que não deveria existir. Por isso fala assim:
+
+> "Eu vi." · "Aconteceu." · "Eu observei."
+
+E nunca assim:
+
+> ~~"Eu estava lá."~~ · ~~"Nós fomos."~~ · ~~"Eu lutei."~~
+
+Isso resolve dois problemas de uma vez: ela sabe de tudo, e continua sendo a
+Echidna (que não sai do Castelo dos Sonhos).
+
+### Três camadas de proteção
+
+**1. Bloco de conhecimento condicional.** `ECHIDNA_KNOWLEDGE` só entra no prompt
+quando a pergunta pede lore (bruxas, magia, Priestella, Plêiades, arco…).
+
+**2. Aviso por arco.** `echidna_spoiler_guard()` detecta o arco mais pesado da
+pergunta e manda ela **perguntar antes de revelar**:
+
+| Arco | Material | Aviso |
+|---|---|---|
+| 4 | Santuário, provações, passado da Emilia, Beatrice, morte dela | normal |
+| 5 | Priestella, Capella, Sirius, o nome de Julius | normal |
+| 6 | Plêiades, Shaula, Reid, Foxidna, Rem acordando sem memória | **reforçado** |
+
+**3. Instrução explícita** do que ela não entrega de graça em cada arco. O arco 6
+é marcado como o mais pesado: ela pergunta duas vezes antes de tocar na Rem.
 
 Resultado: quem não terminou o anime não toma spoiler sem pedir.
 

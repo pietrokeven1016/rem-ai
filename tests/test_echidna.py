@@ -66,10 +66,31 @@ def test_knowledge_block_absent_on_small_talk():
     assert cv.echidna_knowledge_context("oi, tudo bem?") == ""
 
 
-def test_knowledge_limits_to_arc_four():
+def test_knowledge_limits_to_arc_six():
     block = cv.ECHIDNA_KNOWLEDGE.casefold()
-    assert "arco 4" in block
-    assert "nada depois do fim do arco 4" in block
+    assert "arco 6" in block
+    assert "nada depois do fim do arco 6" in block
+
+
+def test_knowledge_covers_arc_five_and_six():
+    block = cv.ECHIDNA_KNOWLEDGE
+    # Arco 5
+    assert "Priestella" in block
+    assert "Capella" in block
+    assert "Julius" in block
+    # Arco 6
+    assert "Shaula" in block
+    assert "Reid Astrea" in block
+    assert "Foxidna" in block
+    assert "Volcanica" in block
+
+
+def test_she_is_a_spectator_not_a_participant():
+    """Ela viu os arcos 5 e 6, não participou deles."""
+    block = cv.ECHIDNA_KNOWLEDGE.casefold()
+    assert "espectadora" in block
+    assert "nunca fale como participante" in block
+    assert "você não estava lá" in block
 
 
 def test_authority_over_world_knowledge():
@@ -85,6 +106,24 @@ def test_spoiler_guard_triggers_on_arc_four_material():
     assert cv.echidna_spoiler_guard("como você morreu?")
     assert cv.echidna_spoiler_guard("me conta do santuário")
     assert cv.echidna_spoiler_guard("o que acontece com a beatrice?")
+
+
+def test_spoiler_guard_names_the_arc():
+    assert "ARCO 4" in cv.echidna_spoiler_guard("me conta do santuário")
+    assert "ARCO 5" in cv.echidna_spoiler_guard("o que houve em priestella?")
+    assert "ARCO 6" in cv.echidna_spoiler_guard("quem é shaula?")
+
+
+def test_arc_six_gets_the_heaviest_warning():
+    guard = cv.echidna_spoiler_guard("a rem acordou?")
+    assert "ARCO 6" in guard
+    assert "mais pesado" in guard.casefold()
+
+
+def test_worst_arc_wins_when_message_touches_several():
+    """Uma pergunta que cita arco 4 e arco 6 usa o aviso mais forte."""
+    guard = cv.echidna_spoiler_guard("e depois do santuário, a shaula?")
+    assert "ARCO 6" in guard
 
 
 def test_spoiler_guard_silent_on_safe_topics():
