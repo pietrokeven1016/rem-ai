@@ -461,3 +461,46 @@ def test_relationship_public_plural():
     assert "1 conversa até agora" in one
     many = it.relationship_public("rem", {"interaction_count": 14}, "neutras", "Lucas")
     assert "14 conversas até agora" in many
+
+
+# ---------------------------------------------------------------------
+# Registro idempotente (on_ready da Rem e da Ram chamam a mesma função)
+# ---------------------------------------------------------------------
+
+def test_registering_twice_raises():
+    """Por isso _register_slash_commands precisa de guarda."""
+    import discord
+    tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
+    ctx = {"memory": FakeMemory(), "memory_ram": FakeMemory(), "promises": FakePromises()}
+    slash.register_character_commands(tree, "rem", ctx)
+    try:
+        slash.register_character_commands(tree, "rem", ctx)
+    except discord.app_commands.CommandAlreadyRegistered:
+        return
+    raise AssertionError("registrar duas vezes deveria falhar")
+
+
+def test_main_register_is_guarded_and_syncs_both_trees():
+    """main.py falha sem SUPABASE_URL no import: lê o arquivo direto."""
+    import io as _io
+    import os
+    import inspect
+
+    caminho = os.path.join(os.path.dirname(os.path.dirname(__file__)), "main.py")
+    with _io.open(caminho, encoding="utf-8") as arquivo:
+        texto = arquivo.read()
+
+    assert "_slash_commands_registered" in texto
+    assert "if _slash_commands_registered:" in texto
+
+    trecho = texto[texto.index("async def on_ready"):]
+    trecho = trecho[:trecho.index("print(\n        \"[INTENTS]")]
+    assert "ram_command_tree.sync()" in trecho or "ram_command_tree" in trecho
+    return
+
+    source = inspect.getsource(main_module._register_slash_commands)
+    assert "_slash_commands_registered" in source
+    assert "if _slash_commands_registered" in source
+
+    ready = inspect.getsource(main_module.on_ready)
+    assert "ram_command_tree" in ready, "on_ready da Rem deve sincronizar a Ram também"

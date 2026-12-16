@@ -122,14 +122,25 @@ def _shared_ctx():
     }
 
 
+_slash_commands_registered = False
+
+
 def _register_slash_commands():
-    """Registra os comandos de barra de cada personagem e da administração."""
+    """Registra os comandos de barra de cada personagem e da administração.
+
+    Idempotente: o on_ready da Rem e o da Ram chamam esta função, e registrar
+    duas vezes levanta CommandAlreadyRegistered na segunda.
+    """
+    global _slash_commands_registered
+    if _slash_commands_registered:
+        return
     import slash_commands as slash
     shared = _shared_ctx()
     slash.register_character_commands(rem_command_tree, "rem", shared)
     slash.register_character_commands(ram_command_tree, "ram", shared)
     # Administração na mesma árvore da Rem: um cliente só aceita uma árvore.
     slash.register_admin_commands(rem_command_tree, shared)
+    _slash_commands_registered = True
 
 
 message_counts = {}
@@ -1740,15 +1751,18 @@ async def on_ready():
     global spontaneous_task, social_ping_task, last_activity_at, admin_commands_synced
 
     print(f"Rem está online como {bot.user}")
-    if not admin_commands_synced:
-        _register_slash_commands()
+    _register_slash_commands()
+    # Sincroniza SEMPRE: se a Ram não estiver online, o on_ready dela não roda
+    # e a árvore dela nunca chegaria ao Discord. O sync é idempotente.
+    for tree, label in ((rem_command_tree, "Rem"), (ram_command_tree, "Ram")):
         try:
-            await rem_command_tree.sync()
-            print("[SLASH] Árvore da Rem sincronizada (comandos + administração).")
+            synced = await tree.sync()
+            nomes = ", ".join(sorted(c.name for c in synced))
+            print(f"[SLASH] Árvore da {label} sincronizada ({len(synced)} comandos): {nomes}")
         except Exception as error:
-            print("[SLASH] Falha ao sincronizar a Rem:",
+            print(f"[SLASH] Falha ao sincronizar a {label}:",
                   type(error).__name__, str(error)[:250])
-        admin_commands_synced = True
+    admin_commands_synced = True
     print(
         "[INTENTS] Rem: "
         f"guilds={bot.intents.guilds}, messages={bot.intents.messages}, "
@@ -2089,8 +2103,8 @@ async def on_ready():
     print(f"Ram está online como {ram_bot.user}")
     try:
         _register_slash_commands()
-        await ram_command_tree.sync()
-        print("[SLASH] Árvore da Ram sincronizada.")
+        synced = await ram_command_tree.sync()
+        print(f"[SLASH] Árvore da Ram sincronizada ({len(synced)} comandos).")
     except Exception as error:
         print("[SLASH] Falha ao sincronizar a Ram:", type(error).__name__, str(error)[:250])
     print(
