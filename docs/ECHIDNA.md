@@ -315,6 +315,13 @@ assustadora" não é falar com o João. Se a frase se dirige a ela, ela responde
 `/conselho <pergunta>` abre um **menu** com as seis: você escolhe e ela
 responde por si mesma, com IA, no formato `**Satella:** ...`.
 
+**O clique no menu dava `defer` duas vezes** — uma no callback do seletor e
+outra dentro de `_consultar_bruxa()`. O segundo `defer` levanta
+`InteractionResponded`, a View engole a exceção no `on_error` padrão (que não
+imprime nada) e o clique parece não fazer nada. Corrigido com o parâmetro
+`ja_respondido`, e a View do menu agora tem um `on_error` próprio que loga e
+avisa no canal.
+
 Por que o menu e também um comando por bruxa (`/satella`, `/minerva`, `/daphne`,
 `/typhon`, `/carmilla`, `/sekhmet`): o Discord não deixa abrir um menu antes de
 você digitar o resto do comando. Com `/conselho` o menu só aparece **depois** de

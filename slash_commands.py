@@ -619,9 +619,15 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         await interaction.followup.send(texto[:1900], ephemeral=False)
 
     async def _consultar_bruxa(interaction: discord.Interaction, bruxa: str,
-                               pergunta: str):
-        """O corpo do /conselho, compartilhado com os atalhos /satella etc."""
-        await interaction.response.defer(ephemeral=False)
+                               pergunta: str, ja_respondido: bool = False):
+        """O corpo do /conselho, compartilhado com os atalhos /satella etc.
+
+        `ja_respondido=True` quando quem chamou já deu defer no clique do
+        menu. Dar defer duas vezes levanta InteractionResponded, a exceção é
+        engolida pelo on_error da View e o clique parece não fazer nada.
+        """
+        if not ja_respondido:
+            await interaction.response.defer(ephemeral=False)
         import echidna_lore
 
         escolhida = echidna_lore.resolve_witch(bruxa)
@@ -670,7 +676,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
                 260,
             )
         except Exception as error:
-            print(f"[CONSELHO] {escolhida} falhou: {type(error).__name__}")
+            # Sem o tipo do erro o log não diz nada: "RuntimeError" tanto pode
+            # ser chave faltando quanto provedor fora do ar.
+            print(f"[CONSELHO] {escolhida} falhou: {type(error).__name__}: "
+                  f"{str(error)[:200]}")
             resposta = ""
 
         if not resposta:
@@ -712,6 +721,7 @@ def _build_character_commands(character: str, ctx: dict) -> list:
 
         async def _escolhida(select_interaction: discord.Interaction):
             escolha = (select_interaction.data.get("values") or [""])[0]
+            print(f"[CONSELHO] menu: escolheram {escolha!r}.")
             await select_interaction.response.defer(ephemeral=False)
             nome = echidna_lore.WITCHES.get(escolha, {}).get("name", "?")
             if not str(pergunta or "").strip():
@@ -721,10 +731,30 @@ def _build_character_commands(character: str, ctx: dict) -> list:
                     ephemeral=False,
                 )
                 return
-            await _consultar_bruxa(select_interaction, escolha, pergunta)
+            await _consultar_bruxa(
+                select_interaction, escolha, pergunta, ja_respondido=True
+            )
 
         seletor.callback = _escolhida
-        vista = discord.ui.View(timeout=180)
+
+        class _ConselhoView(discord.ui.View):
+            """Sem isto, qualquer erro no clique morre em silêncio: o on_error
+            padrão da View não imprime nada."""
+
+            async def on_error(self, interaction, error, item):
+                print(f"[CONSELHO] erro no clique: {type(error).__name__}: "
+                      f"{str(error)[:300]}")
+                try:
+                    if not interaction.response.is_done():
+                        await interaction.response.defer(ephemeral=False)
+                    await interaction.followup.send(
+                        "Alguma coisa deu errado do meu lado. Tente de novo.",
+                        ephemeral=False,
+                    )
+                except Exception:
+                    pass
+
+        vista = _ConselhoView(timeout=180)
         vista.add_item(seletor)
 
         texto = "**Quem você quer consultar?**"

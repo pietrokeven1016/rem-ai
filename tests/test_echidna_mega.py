@@ -409,3 +409,111 @@ def test_council_has_no_free_text_witch_parameter():
     assinatura = trecho[:trecho.index(")")]
     assert "bruxa" not in assinatura
     assert "pergunta" in assinatura
+
+
+# ---------------------------------------------------------------------------
+# O clique no menu tem que responder de verdade
+# ---------------------------------------------------------------------------
+
+def _menu_harness(monkeypatch, resposta_ia):
+    """Monta o /conselho e devolve (view, classe de Interaction falsa)."""
+    import asyncio
+    import sys
+    import types
+
+    falso = types.ModuleType("providers")
+    falso.call_ai = resposta_ia
+    monkeypatch.setitem(sys.modules, "providers", falso)
+
+    import slash_commands as sc
+
+    class Resp:
+        def __init__(self, log): self.log = log
+        async def defer(self, ephemeral=False): self.log.append(("defer", ephemeral))
+        def is_done(self): return True
+
+    class Follow:
+        def __init__(self, log): self.log = log
+        async def send(self, content=None, view=None, **k):
+            self.log.append(("send", str(content), k.get("ephemeral")))
+
+    class User:
+        id = 928304614594449459
+        display_name = "Pietro"
+        name = "pietro"
+
+    class Inter:
+        def __init__(self):
+            self.log = []
+            self.response = Resp(self.log)
+            self.followup = Follow(self.log)
+            self.user = User()
+            self.data = {"values": ["satella"]}
+
+    callbacks = sc._build_character_commands("echidna", {"echidna_message_counts": {}})
+    capturado = {}
+    abertura = Inter()
+
+    async def send(content=None, view=None, **k):
+        capturado["view"] = view
+        capturado["texto"] = str(content)
+
+    abertura.followup.send = send
+
+    async def _abrir():
+        await callbacks["conselho"](abertura, "vc é malvada?")
+
+    asyncio.new_event_loop().run_until_complete(_abrir())
+    return capturado["view"], Inter
+
+
+def test_clicking_the_menu_answers(monkeypatch):
+    """O clique tem que produzir uma mensagem — antes ele dava defer duas
+    vezes, InteractionResponded era engolido pelo on_error e nada aparecia."""
+    import asyncio
+    view, Inter = _menu_harness(monkeypatch, lambda *a, **k: "Eu não sou malvada.")
+    item = view.children[0]
+    clique = Inter()
+    clique.data = {"values": ["satella"], "custom_id": item.custom_id,
+                   "component_type": 3}
+    asyncio.new_event_loop().run_until_complete(view._scheduled_task(item, clique))
+    textos = [e[1] for e in clique.log if e[0] == "send"]
+    assert textos, "o clique não respondeu nada"
+    assert "**Satella:**" in textos[0]
+
+
+def test_the_click_defers_only_once(monkeypatch):
+    """Dois defer = InteractionResponded = clique mudo."""
+    import asyncio
+    view, Inter = _menu_harness(monkeypatch, lambda *a, **k: "Tanto faz.")
+    item = view.children[0]
+    clique = Inter()
+    clique.data = {"values": ["sekhmet"], "custom_id": item.custom_id,
+                   "component_type": 3}
+    asyncio.new_event_loop().run_until_complete(view._scheduled_task(item, clique))
+    defers = [e for e in clique.log if e[0] == "defer"]
+    assert len(defers) == 1, f"defer dado {len(defers)} vezes"
+
+
+def test_menu_errors_are_logged(monkeypatch, capsys):
+    """Um erro no clique não pode sumir: o on_error padrão não imprime nada."""
+    import asyncio
+
+    def explode(*a, **k):
+        raise RuntimeError("provedor fora do ar")
+    def explode(*a, **k):
+        raise RuntimeError("provedor fora do ar")
+
+    view, Inter = _menu_harness(monkeypatch, explode)
+    item = view.children[0]
+    clique = Inter()
+    clique.data = {"values": ["satella"], "custom_id": item.custom_id,
+                   "component_type": 3}
+    asyncio.new_event_loop().run_until_complete(view._scheduled_task(item, clique))
+    # O corpo do comando já trata a falha de IA e responde "nenhuma delas
+    # respondeu"; o log tem que dizer o motivo, não só o tipo do erro.
+    saida = capsys.readouterr().out
+    assert "[CONSELHO]" in saida
+    assert "provedor fora do ar" in saida
+    textos = [e[1] for e in clique.log if e[0] == "send"]
+    assert textos and "Castelo está longe" in textos[0]
