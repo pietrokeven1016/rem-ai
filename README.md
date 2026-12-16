@@ -19,7 +19,7 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `spontaneous.py` — conversas, pings e follow-ups agendados.
 - `commands.py` / `admin_memory_panel.py` — comandos administrativos e painel interativo de memórias.
 - `routing.py` — roteamento de chamadas à Ram e à Echidna.
-- `tests/` — 264 testes locais (pytest ou unittest).
+- `tests/` — 273 testes locais (pytest ou unittest).
 - `supabase/` — esquema e migrações do banco, versionados.
 
 ## Variáveis obrigatórias
@@ -174,6 +174,8 @@ Os testes rodam sem tokens e sem banco: os módulos de memória são simulados. 
 - `CHANGELOG.md` — resumo das alterações.
 - `docs/` — auditorias, diagnósticos e notas de correção (histórico).
 - `docs/ANALISE_CODIGO_2026-12.md` — análise externa do código com os problemas encontrados.
+- `docs/ECHIDNA.md` — ficha da personagem Echidna.
+- `docs/ECHIDNA_VOZ.md` — pesquisa de voz: como a Echidna fala, age e pensa.
 
 ## Linha do tempo
 

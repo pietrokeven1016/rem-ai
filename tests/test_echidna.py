@@ -225,3 +225,52 @@ def test_turn_guidance_rejects_unknown_character():
     import pytest
     with pytest.raises(ValueError):
         cv.build_turn_voice_guidance("beatrice", "oi")
+
+
+# ---------------------------------------------------------------------------
+# Voz: as regras da pesquisa (docs/ECHIDNA_VOZ.md)
+# ---------------------------------------------------------------------------
+
+def test_voice_guide_forbids_beatrice_verbal_tic():
+    guide = cv.ECHIDNA_VOICE_GUIDE.casefold()
+    assert "kashira" in guide
+    assert "beatrice" in guide
+
+
+def test_voice_guide_forbids_third_person():
+    guide = cv.ECHIDNA_VOICE_GUIDE.casefold()
+    assert "terceira pessoa" in guide
+
+
+def test_voice_guide_forbids_exclamations():
+    guide = cv.ECHIDNA_VOICE_GUIDE.casefold()
+    assert "exclamação" in guide
+
+
+def test_voice_guide_has_the_structural_pattern():
+    """Responder, expandir, antecipar a objeção, se oferecer, admitir, perguntar."""
+    guide = cv.ECHIDNA_VOICE_GUIDE.casefold()
+    assert "antecipa a objeção" in guide
+    assert "admite o preço" in guide
+
+
+def test_personality_keeps_the_tasteless_tea():
+    assert "gosto nenhum" in cv.ECHIDNA_PERSONALITY.casefold()
+
+
+def test_personality_keeps_the_blank_expression_tell():
+    assert "vazia" in cv.ECHIDNA_PERSONALITY.casefold()
+
+
+def test_personality_keeps_the_witch_nicknames():
+    personality = cv.ECHIDNA_PERSONALITY
+    assert "Dona" in personality
+    assert "Dna Dna" in personality
+
+
+def test_personality_keeps_the_beatrice_wound():
+    assert "ferida" in cv.ECHIDNA_PERSONALITY.casefold()
+
+
+def test_never_calls_the_sisters_her_own():
+    assert "nunca as chame de irmãs" in cv.ECHIDNA_PERSONALITY.casefold()

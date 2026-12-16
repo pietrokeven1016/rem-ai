@@ -8,6 +8,12 @@ Tudo que não está aqui confirmado está marcado como **[a decidir]**.
 
 ---
 
+## 0. Pesquisa de voz
+
+O estudo completo de como ela fala, age e pensa está em
+[`ECHIDNA_VOZ.md`](ECHIDNA_VOZ.md) — fontes, marcadores de voz, erros que
+quebram a personagem e exemplos de tom certo e errado.
+
 ## 1. Identidade
 
 **Nome:** Echidna (エキドナ)
