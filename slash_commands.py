@@ -11,6 +11,7 @@ Regra de acesso:
 from __future__ import annotations
 
 import asyncio
+import functools
 import re
 import time
 
@@ -257,10 +258,11 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         await interaction.followup.send(text, ephemeral=True)
 
     async def limpar_memoria(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
         text = start_memory_clear(
             _pending_clears(ctx, character), str(interaction.user.id), character
         )
-        await interaction.response.send_message(text, ephemeral=True)
+        await interaction.followup.send(text, ephemeral=True)
 
     async def confirmar_limpeza(interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
@@ -277,10 +279,11 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         await interaction.followup.send(text, ephemeral=True)
 
     async def cancelar_limpeza(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
         text = cancel_memory_clear(
             _pending_clears(ctx, character), str(interaction.user.id), character
         )
-        await interaction.response.send_message(text, ephemeral=True)
+        await interaction.followup.send(text, ephemeral=True)
 
     async def sem_mencoes(interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
@@ -608,14 +611,25 @@ def register_admin_commands(tree: discord.app_commands.CommandTree, ctx: dict) -
     """Comandos de administração: só quem está em ADMIN_USER_IDS."""
 
     def owner_only():
-        async def predicate(interaction: discord.Interaction) -> bool:
-            if is_admin_user(interaction.user):
-                return True
-            await interaction.response.send_message(
-                "Este comando é exclusivo do proprietário do bot.", ephemeral=True
-            )
-            return False
-        return discord.app_commands.check(predicate)
+        """Restringe o comando a ADMIN_USER_IDS.
+
+        A recusa acontece DENTRO do comando, não como `app_commands.check`:
+        quando um check levanta CheckFailure, o discord.py deixa a interação
+        sem resposta e o Discord mostra "O aplicativo não respondeu".
+        """
+        def decorator(func):
+            @functools.wraps(func)
+            async def wrapper(interaction: discord.Interaction, *args, **kwargs):
+                if is_admin_user(interaction.user):
+                    return await func(interaction, *args, **kwargs)
+                if not interaction.response.is_done():
+                    await interaction.response.send_message(
+                        "Este comando é exclusivo do proprietário do bot.",
+                        ephemeral=True,
+                    )
+                return None
+            return wrapper
+        return decorator
 
     @tree.command(name="admin_relacoes",
                   description="[Dono] Confiança, afinidade e irritação de um membro")
@@ -689,16 +703,20 @@ def register_admin_commands(tree: discord.app_commands.CommandTree, ctx: dict) -
                   description="[Dono] Abre o painel administrativo de memórias")
     @owner_only()
     async def admin_painel(interaction: discord.Interaction):
+        # Responde primeiro: se a montagem do embed falhar, o Discord já tem
+        # uma resposta e o usuário recebe o aviso pelo followup.
+        await interaction.response.defer(ephemeral=True)
         try:
             from admin_memory_panel import create_admin_memory_panel
             embed, view = create_admin_memory_panel(
                 interaction.user.id, ctx["memory_ram"], interaction.user
             )
-            await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
         except Exception as error:
-            print(f"[SLASH] admin_painel: {type(error).__name__}")
-            await interaction.response.send_message(
-                "Não consegui abrir o painel agora.", ephemeral=True
+            print(f"[SLASH] admin_painel: {type(error).__name__}: {str(error)[:250]}")
+            await interaction.followup.send(
+                f"Não consegui abrir o painel agora (`{type(error).__name__}`).",
+                ephemeral=True,
             )
 
     @tree.command(name="admin_esquecer_membro",

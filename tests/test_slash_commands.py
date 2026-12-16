@@ -293,3 +293,83 @@ def test_rem_tree_holds_character_and_admin_commands():
     assert len(names) == 24  # 19 de personagem + 5 de administração
     assert "admin_relacoes" in names
     assert "perfil" in names
+
+
+# ---------------------------------------------------------------------
+# Regressão: comando nunca pode ficar sem resposta
+# ---------------------------------------------------------------------
+
+def _fake_interaction(uid=928304614594449459):
+    import asyncio
+
+    class Response:
+        def __init__(self):
+            self.sent = None
+            self.deferred = False
+
+        def is_done(self):
+            return self.sent is not None or self.deferred
+
+        async def send_message(self, content=None, **kwargs):
+            self.sent = content
+
+        async def defer(self, **kwargs):
+            self.deferred = True
+
+    class Followup:
+        def __init__(self):
+            self.sent = None
+
+        async def send(self, content=None, **kwargs):
+            self.sent = content or "(embed)"
+
+    class Interaction:
+        def __init__(self):
+            self.user = type("U", (), {"id": uid, "display_name": "Pietro"})()
+            self.response = Response()
+            self.followup = Followup()
+
+        def answer(self):
+            return self.response.sent or self.followup.sent
+
+    return Interaction()
+
+
+def test_admin_command_answers_non_owner():
+    """CheckFailure deixava a interação sem resposta: o Discord mostrava
+    'O aplicativo não respondeu'. Agora o comando recusa e responde."""
+    import asyncio
+    import discord
+
+    tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
+    slash.register_admin_commands(tree, {"memory": FakeMemory(), "memory_ram": FakeMemory()})
+    command = {c.name: c for c in tree.get_commands()}["admin_relacoes"]
+
+    assert command.checks == [], "não deve usar app_commands.check"
+
+    interaction = _fake_interaction(111111111111111111)
+    asyncio.run(command.callback(interaction))
+    assert interaction.answer() == "Este comando é exclusivo do proprietário do bot."
+
+
+def test_admin_command_answers_owner():
+    import asyncio
+    import discord
+
+    tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
+    slash.register_admin_commands(tree, {"memory": FakeMemory(), "memory_ram": FakeMemory()})
+    command = {c.name: c for c in tree.get_commands()}["admin_relacoes"]
+
+    interaction = _fake_interaction()
+    asyncio.run(command.callback(interaction))
+    assert "Relacionamentos" in interaction.answer()
+
+
+def test_admin_painel_defers_before_building_embed():
+    """Se a montagem do painel falhar, o Discord já tem a resposta."""
+    import inspect
+    source = inspect.getsource(slash.register_admin_commands)
+    block = source[source.index("async def admin_painel"):]
+    block = block[:block.index("async def admin_esquecer_membro")]
+    assert "defer(ephemeral=True)" in block
+    assert block.index("defer") < block.index("create_admin_memory_panel")
