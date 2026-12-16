@@ -16,6 +16,7 @@ import time
 
 import discord
 
+import interactions
 from commands import ADMIN_USER_IDS, is_admin_user
 
 # Nomes das personagens tratadas por este módulo (sem acento, minúsculo).
@@ -179,6 +180,65 @@ def relationship_report(rem_memory, ram_memory, target_id: str, target_name: str
 # Montagem dos comandos
 # ---------------------------------------------------------------------------
 
+async def _run_ai_command(interaction, ctx: dict, character: str, command: str,
+                          pergunta: str) -> str:
+    """Comandos que gastam IA: freio por pessoa e degradação gentil."""
+    label = _label(character)
+    memory = _memory_for(character, ctx)
+    user_id = str(interaction.user.id)
+
+    try:
+        remaining = await asyncio.to_thread(
+            memory.get_command_cooldown, user_id, command, character
+        )
+    except Exception:
+        remaining = 0
+    if remaining > 0:
+        return (f"Calma. Esse comando libera de novo em "
+                f"**{remaining // 60}min {remaining % 60}s**.")
+
+    persona = ""
+    try:
+        from character_voice import character_personality
+        persona = character_personality(character)[:1500]
+    except Exception:
+        pass
+
+    if command == "aposta":
+        prompt = (
+            f"Pergunta do membro: {pergunta[:300]}\n\n"
+            f"Responda em no máximo 3 frases, na voz de {label}: dê a SUA opinião "
+            "sobre a pergunta, com convicção, como quem aposta mesmo. "
+            "Não diga que é uma IA. Não peça permissão."
+        )
+        temperature = 0.9
+    else:
+        prompt = (
+            "Escreva uma carta curta (até 5 frases) para esta pessoa. "
+            "Comece com um vocativo e termine com uma despedida, na voz da personagem. "
+            "Sem listas, sem explicações."
+        )
+        temperature = 0.85
+
+    from providers import call_ai
+    try:
+        answer = await asyncio.to_thread(
+            call_ai, persona, prompt, temperature, 260
+        )
+    except Exception as error:
+        print(f"[SLASH] {command} {character} falhou: {type(error).__name__}")
+        answer = ""
+
+    if not answer:
+        return "Não consegui falar agora. Tente de novo em alguns minutos."
+
+    try:
+        await asyncio.to_thread(memory.mark_command_used, user_id, command, character)
+    except Exception:
+        pass
+    return answer.strip()
+
+
 def _build_character_commands(character: str, ctx: dict) -> list:
     """Devolve as funções de callback dos comandos de uma personagem."""
     label = _label(character)
@@ -275,6 +335,166 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         _apply_avatar(embed, target)
         await interaction.followup.send(embed=embed, ephemeral=True)
 
+    async def diario(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        from datetime import date, timedelta
+        try:
+            import diary
+            row = await asyncio.to_thread(diary.get_entry, character, date.today())
+            if not row:
+                row = await asyncio.to_thread(
+                    diary.get_entry, character, date.today() - timedelta(days=1)
+                )
+        except Exception as error:
+            print(f"[SLASH] diario {character}: {type(error).__name__}")
+            row = None
+        if not row:
+            text = f"A **{label}** ainda não escreveu nada."
+        else:
+            text = (f"**Diário da {label} — {str(row.get('entry_date'))[:10]}**\n\n"
+                    f"{str(row.get('entry_text') or '')[:3500]}")
+        await interaction.followup.send(text[:3900], ephemeral=True)
+
+    async def humor(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            import presence_mood
+            ambient = await asyncio.to_thread(presence_mood.character_ambient, character)
+            text = interactions.mood_report(character, ambient)
+        except Exception as error:
+            print(f"[SLASH] humor {character}: {type(error).__name__}")
+            text = f"Não consegui consultar o estado da {label} agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def relacao(interaction: discord.Interaction, membro: discord.Member | None = None):
+        await interaction.response.defer(ephemeral=True)
+        target = membro or interaction.user
+        if target.id != interaction.user.id and not is_admin_user(interaction.user):
+            await interaction.followup.send(
+                "Você só pode ver a **sua própria** relação com a "
+                f"**{label}**. Para ver a de outra pessoa, é preciso ser administrador.",
+                ephemeral=True,
+            )
+            return
+        try:
+            import relationship_engine
+            memory = _memory_for(character, ctx)
+            relationship = await asyncio.to_thread(memory.get_relationship, str(target.id))
+            band = relationship_engine.relationship_band(relationship)
+            name = getattr(target, "display_name", str(target.id))
+            text = interactions.relationship_public(character, relationship, band, name)
+        except Exception as error:
+            print(f"[SLASH] relacao {character}: {type(error).__name__}")
+            text = "Não consegui consultar a relação agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def consequencias(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            rows = await asyncio.to_thread(
+                _memory_for(character, ctx).get_lasting_consequences,
+                character, str(interaction.user.id), 10,
+            )
+            text = interactions.consequences_report(character, rows)
+        except Exception as error:
+            print(f"[SLASH] consequencias {character}: {type(error).__name__}")
+            text = "Não consegui consultar agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def assuntos(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            rows = await asyncio.to_thread(
+                _memory_for(character, ctx).get_open_threads,
+                character, str(interaction.user.id), 10,
+            )
+            text = interactions.threads_report(character, rows)
+        except Exception as error:
+            print(f"[SLASH] assuntos {character}: {type(error).__name__}")
+            text = "Não consegui consultar agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def timeline(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        memory = _memory_for(character, ctx)
+        user_id = str(interaction.user.id)
+        try:
+            memories = await asyncio.to_thread(
+                memory.get_emotional_memories_layered, character, user_id)
+            consequences = await asyncio.to_thread(
+                memory.get_lasting_consequences, character, user_id, 15)
+            threads = await asyncio.to_thread(
+                memory.get_open_threads, character, user_id, 15)
+            text = interactions.timeline_report(character, memories, consequences, threads)
+        except Exception as error:
+            print(f"[SLASH] timeline {character}: {type(error).__name__}")
+            text = "Não consegui montar a linha do tempo agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def ranking(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            rows = await asyncio.to_thread(_memory_for(character, ctx).get_ranking, 10)
+            text = interactions.ranking_report(character, rows)
+        except Exception as error:
+            print(f"[SLASH] ranking {character}: {type(error).__name__}")
+            text = "Não consegui montar o ranking agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def aniversario(interaction: discord.Interaction, data: str | None = None):
+        await interaction.response.defer(ephemeral=True)
+        memory = _memory_for(character, ctx)
+        user_id = str(interaction.user.id)
+        if not data:
+            try:
+                relationship = await asyncio.to_thread(memory.get_relationship, user_id)
+                text = interactions.birthday_report(
+                    character, relationship.get("birthday_month"),
+                    relationship.get("birthday_day"),
+                )
+            except Exception:
+                text = "Não consegui consultar seu aniversário agora."
+            await interaction.followup.send(text, ephemeral=True)
+            return
+        parsed = interactions.parse_birthday(data)
+        if not parsed:
+            await interaction.followup.send(
+                "Não entendi a data. Use `DD/MM`, como `25/12`.", ephemeral=True
+            )
+            return
+        month, day = parsed
+        try:
+            await asyncio.to_thread(memory.set_birthday, user_id, month, day)
+            text = (f"Guardado: seu aniversário é "
+                    f"`{interactions.birthday_text(month, day)}`. "
+                    f"A **{label}** não vai esquecer.")
+        except Exception as error:
+            print(f"[SLASH] aniversario {character}: {type(error).__name__}")
+            text = "Não consegui salvar seu aniversário agora."
+        await interaction.followup.send(text, ephemeral=True)
+
+    async def presente(interaction: discord.Interaction, item: str):
+        await interaction.response.defer(ephemeral=True)
+        memory = _memory_for(character, ctx)
+        user_id = str(interaction.user.id)
+        try:
+            await asyncio.to_thread(memory.save_gift, character, user_id, item)
+            text = interactions.gift_reaction(character, item)
+        except Exception as error:
+            print(f"[SLASH] presente {character}: {type(error).__name__}")
+            text = "Não consegui registrar o presente agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def aposta(interaction: discord.Interaction, pergunta: str):
+        await interaction.response.defer(ephemeral=True)
+        text = await _run_ai_command(interaction, ctx, character, "aposta", pergunta)
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def carta(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        text = await _run_ai_command(interaction, ctx, character, "carta", "")
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
     return {
         "resetar_conversa": resetar_conversa,
         "limpar_memoria": limpar_memoria,
@@ -284,6 +504,17 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         "aceitar_mencoes": aceitar_mencoes,
         "minhas_promessas": minhas_promessas,
         "perfil": perfil,
+        "diario": diario,
+        "humor": humor,
+        "relacao": relacao,
+        "consequencias": consequencias,
+        "assuntos": assuntos,
+        "timeline": timeline,
+        "ranking": ranking,
+        "aniversario": aniversario,
+        "presente": presente,
+        "aposta": aposta,
+        "carta": carta,
     }
 
 
@@ -323,6 +554,17 @@ def _profile_text(character: str, user_id: str, memory_module) -> str:
 
 
 DESCRIPTIONS = {
+    "diario": "Mostra o diário privado da personagem",
+    "humor": "O que a personagem está fazendo agora",
+    "relacao": "Mostra a sua relação com a personagem (só a sua)",
+    "consequencias": "O que ficou marcado na relação com você",
+    "assuntos": "Assuntos que ficaram em aberto entre vocês",
+    "timeline": "A história de vocês em ordem",
+    "ranking": "Quem mais conversa com a personagem",
+    "aniversario": "Registra ou consulta o seu aniversário (DD/MM)",
+    "presente": "Dá um presente à personagem",
+    "aposta": "A personagem dá a opinião dela sobre uma pergunta",
+    "carta": "A personagem escreve uma carta curta para você",
     "resetar_conversa": "Apaga o histórico recente, mantendo memórias permanentes e relação",
     "limpar_memoria": "Inicia a limpeza de tudo o que a personagem sabe sobre você",
     "confirmar_limpeza": "Confirma a limpeza iniciada (vale por 2 minutos)",
@@ -340,12 +582,24 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
     callbacks = _build_character_commands(character, ctx)
     label = _label(character)
 
+    member_option = discord.app_commands.describe(
+        membro="De quem ver o perfil (padrão: você)"
+    )
     for name, callback in callbacks.items():
         description = DESCRIPTIONS[name]
-        if name == "perfil":
-            tree.command(name=name, description=description)(callback)
-        else:
-            tree.command(name=name, description=description)(callback)
+        command = tree.command(name=name, description=description)(callback)
+        if name in {"perfil", "relacao"}:
+            member_option(callback)
+
+    discord.app_commands.describe(
+        data="Seu aniversário, como 25/12 (deixe vazio para consultar)"
+    )(callbacks["aniversario"])
+    discord.app_commands.describe(
+        item="O que você está dando"
+    )(callbacks["presente"])
+    discord.app_commands.describe(
+        pergunta="Sobre o que ela deve dar a opinião dela"
+    )(callbacks["aposta"])
 
     print(f"[SLASH] {len(callbacks)} comandos registrados para {label}.")
 
@@ -365,6 +619,7 @@ def register_admin_commands(tree: discord.app_commands.CommandTree, ctx: dict) -
 
     @tree.command(name="admin_relacoes",
                   description="[Dono] Confiança, afinidade e irritação de um membro")
+    @discord.app_commands.describe(membro="De quem ver os números (padrão: você)")
     @owner_only()
     async def admin_relacoes(interaction: discord.Interaction,
                              membro: discord.Member | None = None):

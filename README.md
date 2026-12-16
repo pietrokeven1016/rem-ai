@@ -93,6 +93,24 @@ para os IDs de `ADMIN_USER_IDS`.
 | `/aceitar_mencoes` | A personagem volta a poder marcar você |
 | `/minhas_promessas` | Mostra as promessas que ela acompanha para você |
 | `/perfil [membro]` | Mostra o que ela lembra de um membro (relação, marcas, assuntos) |
+| `/relacao [membro]` | Sua relação com ela — **só a sua**; administradores veem de qualquer um |
+| `/diario` | O diário privado dela |
+| `/humor` | O que ela está fazendo agora |
+| `/consequencias` | O que ficou marcado na relação |
+| `/assuntos` | Assuntos que ficaram em aberto entre vocês |
+| `/timeline` | A história de vocês em ordem |
+| `/ranking` | Quem mais conversa com ela |
+| `/aniversario [DD/MM]` | Registra ou consulta o seu aniversário |
+| `/presente <item>` | Dá um presente a ela |
+| `/aposta <pergunta>` | Ela dá a opinião dela sobre uma pergunta |
+| `/carta` | Ela escreve uma carta curta para você |
+
+`/aposta` e `/carta` gastam uma chamada de IA e têm freio: `/aposta` libera a
+cada 10 minutos por pessoa, `/carta` a cada 30 minutos.
+
+`/relacao` mostra apenas a faixa (próximas, desgastadas, hostis…) e o número de
+conversas. Os números de confiança, afinidade e irritação só aparecem no
+`/admin_relacoes`.
 
 **Somente administração:**
 

@@ -135,6 +135,90 @@ class CharacterMemory:
             "display_name": display_name,
         }).eq("user_id", user_id).execute()
 
+    def set_birthday(self, user_id, month, day):
+        """Guarda o aniversário do membro (mês e dia, sem ano)."""
+        user_id = str(user_id)
+        self.get_relationship(user_id)
+        self.client.table(self.relationships_table).update({
+            "birthday_month": int(month) if month else None,
+            "birthday_day": int(day) if day else None,
+        }).eq("user_id", user_id).execute()
+
+    def get_ranking(self, limit=10):
+        """Quem mais conversou com esta personagem."""
+        result = (
+            self.client.table(self.relationships_table)
+            .select("user_id, display_name, interaction_count, trust_score, affinity_score, irritation_score")
+            .order("interaction_count", desc=True)
+            .limit(int(limit))
+            .execute()
+        )
+        return result.data or []
+
+    def get_birthdays_today(self, month, day):
+        """Membros que fazem aniversário neste dia."""
+        result = (
+            self.client.table(self.relationships_table)
+            .select("user_id, display_name, birthday_month, birthday_day")
+            .eq("birthday_month", int(month))
+            .eq("birthday_day", int(day))
+            .limit(50)
+            .execute()
+        )
+        return result.data or []
+
+    def save_gift(self, character, user_id, item, note=""):
+        row = {
+            "character": str(character).casefold(),
+            "user_id": str(user_id),
+            "item": str(item or "").strip()[:80],
+            "note": str(note or "").strip()[:200],
+        }
+        if not row["item"]:
+            return False
+        self.client.table("gifts").insert(row).execute()
+        return True
+
+    def get_gifts(self, character, user_id, limit=10):
+        result = (
+            self.client.table("gifts")
+            .select("item, note, created_at")
+            .eq("character", str(character).casefold())
+            .eq("user_id", str(user_id))
+            .order("created_at", desc=True)
+            .limit(int(limit))
+            .execute()
+        )
+        return result.data or []
+
+    def get_command_cooldown(self, user_id, command, character):
+        """Segundos restantes de espera para um comando que gasta IA (0 = liberado)."""
+        from datetime import datetime, timezone
+        result = (
+            self.client.table("command_cooldowns")
+            .select("last_used_at")
+            .eq("user_id", str(user_id))
+            .eq("command", str(command).casefold())
+            .eq("character", str(character).casefold())
+            .limit(1)
+            .execute()
+        )
+        if not result.data:
+            return 0
+        import interactions
+        return interactions.cooldown_remaining(
+            command, result.data[0].get("last_used_at"),
+            now=datetime.now(timezone.utc),
+        )
+
+    def mark_command_used(self, user_id, command, character):
+        self.client.table("command_cooldowns").upsert({
+            "user_id": str(user_id),
+            "command": str(command).casefold(),
+            "character": str(character).casefold(),
+            "last_used_at": self.now_iso(),
+        }, on_conflict="user_id,command,character").execute()
+
     def count_rows(self):
         """Número aproximado de linhas de memória — usado pelo /admin_status."""
         total = 0

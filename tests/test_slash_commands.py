@@ -220,7 +220,7 @@ def test_relationship_report_includes_beatrice_when_present():
 # Registro nas árvores
 # ---------------------------------------------------------------------
 
-def test_eight_commands_per_character():
+def test_character_commands_are_registered():
     import discord
     tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
     ctx = {"memory": FakeMemory(), "memory_ram": FakeMemory(),
@@ -230,8 +230,20 @@ def test_eight_commands_per_character():
     assert names == {
         "resetar_conversa", "limpar_memoria", "confirmar_limpeza",
         "cancelar_limpeza", "sem_mencoes", "aceitar_mencoes",
-        "minhas_promessas", "perfil",
+        "minhas_promessas", "perfil", "diario", "humor", "relacao",
+        "consequencias", "assuntos", "timeline", "ranking", "aniversario",
+        "presente", "aposta", "carta",
     }
+
+
+def test_every_character_command_has_a_description():
+    import discord
+    tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
+    ctx = {"memory": FakeMemory(), "memory_ram": FakeMemory(), "promises": FakePromises()}
+    slash.register_character_commands(tree, "ram", ctx)
+    for command in tree.get_commands():
+        assert command.description, command.name
+        assert len(command.description) <= 100, command.name
 
 
 def test_admin_commands_are_registered():
