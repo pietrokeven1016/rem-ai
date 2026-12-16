@@ -44,6 +44,7 @@ SECTION_BUDGET = {"personality": 300, "abilities": 240, "appearance": 120, "triv
 POST_ARC6_TERMS = (
     "arc 7", "arc 8", "arc 9", "arc 10", "arc 11", "arc 12",
     "vollachia", "volachia", "lupugana", "chaosflame", "garkla",
+    "plêiades", "pleiades", "torre das plêiades", "pleiades watchtower",
     "vincent abellux", "vincent vollachia", "abel lux", "prisbella",
     "sphinx", "warlock of melancholy", "bruxo da melancolia",
     "witch of vainglory", "bruxa da vaidade",

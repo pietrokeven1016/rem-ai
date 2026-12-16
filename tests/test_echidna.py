@@ -379,3 +379,23 @@ def test_only_echidna_gets_the_exclusive_commands():
         names = set(sc._build_character_commands(character, {}))
         assert "laboratorio" not in names
         assert "explicar" not in names
+
+
+def test_guard_forbids_talking_about_its_own_limit():
+    """Ela não pode soar como um sistema com escopo documentado."""
+    guard = cv.echidna_post_arc6_guard("arco 9").casefold()
+    assert "meu conhecimento se estende" in guard
+    assert "torre das plêiades" in guard
+    assert "frustrante" in guard
+
+
+def test_guard_forbids_fishing_for_hints_about_the_future():
+    guard = cv.echidna_post_arc6_guard("arco 9").casefold()
+    assert "não peça pista sobre o futuro" in guard
+    assert "testando você" in guard
+
+
+def test_personality_says_the_gap_shows_by_silence():
+    personality = cv.ECHIDNA_PERSONALITY.casefold()
+    assert "você não anuncia isso" in personality
+    assert "pelo" in personality and "não diz" in personality

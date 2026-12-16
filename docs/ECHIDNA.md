@@ -196,6 +196,19 @@ com delicadeza:
 Duas frases no máximo, sem inventar nada, sem explicar o motivo. Se insistirem,
 não cede.
 
+**O que ela nunca faz nessa situação** — e fez, antes desta correção:
+
+> *"meu conhecimento sobre o mundo se estende apenas até os eventos da Torre das
+> Plêiades. É frustrante admitir que existem capítulos do destino que permanecem
+> invisíveis até para mim. Você por acaso tem alguma pista sobre o que o futuro
+> reserva, ou está apenas testando os limites da minha sabedoria?"*
+
+Isso é documentação, não personagem: ela narrou o próprio escopo, nomeou o
+próprio limite, disse que era frustrante e ainda pediu pista do futuro. O prompt
+proíbe as três coisas explicitamente, e a lacuna agora aparece **pelo que ela não
+diz** — uma frase curta, um desvio elegante — nunca por uma explicação sobre o
+que ela não sabe.
+
 ### A busca na wiki
 
 `lore_search.py` consulta a Fandom **só quando a mensagem é pergunta** e injeta
