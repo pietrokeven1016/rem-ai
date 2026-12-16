@@ -618,9 +618,9 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             texto = "Não consegui abrir os experimentos agora."
         await interaction.followup.send(texto[:1900], ephemeral=False)
 
-    async def conselho(interaction: discord.Interaction,
-                       bruxa: str = "", pergunta: str = ""):
-        """Consulta uma bruxa: ela responde pela IA, no formato 'Nome: fala'."""
+    async def _consultar_bruxa(interaction: discord.Interaction, bruxa: str,
+                               pergunta: str):
+        """O corpo do /conselho, compartilhado com os atalhos /satella etc."""
         await interaction.response.defer(ephemeral=False)
         import echidna_lore
 
@@ -690,6 +690,57 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             ephemeral=False,
         )
 
+    async def conselho(interaction: discord.Interaction, pergunta: str = ""):
+        """Abre o menu das seis bruxas — escolher, não digitar."""
+        await interaction.response.defer(ephemeral=False)
+        import echidna_lore
+
+        opcoes = [
+            discord.SelectOption(
+                label=data["name"],
+                value=key,
+                description=data["title"],
+            )
+            for key, data in echidna_lore.WITCHES.items()
+        ]
+        seletor = discord.ui.Select(
+            placeholder="Qual bruxa você quer consultar?",
+            min_values=1,
+            max_values=1,
+            options=opcoes,
+        )
+
+        async def _escolhida(select_interaction: discord.Interaction):
+            escolha = (select_interaction.data.get("values") or [""])[0]
+            await select_interaction.response.defer(ephemeral=False)
+            nome = echidna_lore.WITCHES.get(escolha, {}).get("name", "?")
+            if not str(pergunta or "").strip():
+                await select_interaction.followup.send(
+                    f"**{nome}** está aqui. Mas você não perguntou nada — fale "
+                    f"de novo com `/conselho pergunta:...` e me escolha.",
+                    ephemeral=False,
+                )
+                return
+            await _consultar_bruxa(select_interaction, escolha, pergunta)
+
+        seletor.callback = _escolhida
+        vista = discord.ui.View(timeout=180)
+        vista.add_item(seletor)
+
+        texto = "**Quem você quer consultar?**"
+        if str(pergunta or "").strip():
+            texto += f"\n> {str(pergunta)[:200]}"
+        await interaction.followup.send(texto, view=vista, ephemeral=False)
+
+    # Atalhos: /satella, /minerva, /daphne, /typhon, /carmilla, /sekhmet.
+    # Um comando por bruxa porque o Discord não deixa escolher em menu antes
+    # de digitar a pergunta.
+    def _atalho_de(bruxa: str):
+        async def _callback(interaction: discord.Interaction, pergunta: str = ""):
+            await _consultar_bruxa(interaction, bruxa, pergunta)
+        _callback.__name__ = bruxa
+        return _callback
+
     async def observacoes(interaction: discord.Interaction):
         """O que ela já concluiu sobre você."""
         await interaction.response.defer(ephemeral=False)
@@ -722,6 +773,8 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         callbacks["experimento"] = experimento
         callbacks["observacoes"] = observacoes
         callbacks["conselho"] = conselho
+        for _bruxa in ("satella", "minerva", "daphne", "typhon", "carmilla", "sekhmet"):
+            callbacks[_bruxa] = _atalho_de(_bruxa)
         callbacks["carta"] = carta_echidna
     return callbacks
 
@@ -778,7 +831,13 @@ DESCRIPTIONS = {
     "explicar": "A Echidna explica um conceito do mundo dela",
     "experimento": "As perguntas que a Echidna fez e o que você respondeu",
     "observacoes": "O que a Echidna já concluiu sobre você",
-    "conselho": "Consulta uma das outras bruxas — ela responde por si mesma",
+    "conselho": "Escolha uma das outras bruxas para consultar",
+    "satella": "Pergunte à Satella, a Bruxa da Inveja",
+    "minerva": "Pergunte à Minerva, a Bruxa da Ira",
+    "daphne": "Pergunte à Daphne, a Bruxa da Gula",
+    "typhon": "Pergunte à Typhon, a Bruxa do Orgulho",
+    "carmilla": "Pergunte à Carmilla, a Bruxa da Luxúria",
+    "sekhmet": "Pergunte à Sekhmet, a Bruxa da Preguiça",
     "resetar_conversa": "Apaga o histórico recente, mantendo memórias permanentes e relação",
     "limpar_memoria": "Inicia a limpeza de tudo o que a personagem sabe sobre você",
     "confirmar_limpeza": "Confirma a limpeza iniciada (vale por 2 minutos)",
@@ -819,20 +878,14 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
     )(callbacks["aposta"])
 
     if "conselho" in callbacks:
-        async def _witches(current: discord.Interaction, text: str):
-            import echidna_lore
-            texto = (text or "").casefold()
-            return [
-                discord.app_commands.Choice(name=name, value=name)
-                for name in echidna_lore.witch_choices()
-                if texto in name.casefold()
-            ][:25]
-
         discord.app_commands.describe(
-            bruxa="Qual bruxa você quer consultar",
-            pergunta="O que você quer perguntar a ela",
+            pergunta="O que você quer perguntar (escolha a bruxa no menu)"
         )(callbacks["conselho"])
-        discord.app_commands.autocomplete(bruxa=_witches)(callbacks["conselho"])
+        for _bruxa in ("satella", "minerva", "daphne", "typhon", "carmilla", "sekhmet"):
+            if _bruxa in callbacks:
+                discord.app_commands.describe(
+                    pergunta="O que você quer perguntar a ela"
+                )(callbacks[_bruxa])
 
     if "carta" in callbacks:
         discord.app_commands.describe(

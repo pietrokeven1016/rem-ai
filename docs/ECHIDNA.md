@@ -312,8 +312,14 @@ assustadora" não é falar com o João. Se a frase se dirige a ela, ela responde
 
 ### As outras bruxas
 
-`/conselho <bruxa> <pergunta>` consulta **uma** das outras — e ela responde por
-si mesma, com IA. A resposta sai no formato `**Satella:** ...`.
+`/conselho <pergunta>` abre um **menu** com as seis: você escolhe e ela
+responde por si mesma, com IA, no formato `**Satella:** ...`.
+
+Por que o menu e também um comando por bruxa (`/satella`, `/minerva`, `/daphne`,
+`/typhon`, `/carmilla`, `/sekhmet`): o Discord não deixa abrir um menu antes de
+você digitar o resto do comando. Com `/conselho` o menu só aparece **depois** de
+enviar, e a pergunta já vai junto. Os atalhos existem para quem quer perguntar
+direto.
 
 Cada bruxa tem persona própria em `witch_persona()`: o bloco diz quem ela é, a
 voz dela e — o mais importante — que **ela não é a Echidna**, não a imita e não

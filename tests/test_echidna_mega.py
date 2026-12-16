@@ -367,3 +367,45 @@ def test_witch_persona_of_unknown_witch_is_empty():
 def test_witch_choices_lists_all_six():
     assert len(el.witch_choices()) == 6
     assert "Satella" in el.witch_choices()
+
+
+# ---------------------------------------------------------------------------
+# /conselho: escolher no menu, não digitar
+# ---------------------------------------------------------------------------
+
+def test_each_witch_has_its_own_command():
+    """/satella, /minerva... — o Discord não deixa escolher em menu antes de
+    digitar a pergunta, então cada bruxa ganha um comando."""
+    import slash_commands as sc
+    callbacks = sc._build_character_commands("echidna", {})
+    for witch in el.WITCH_ORDER:
+        assert witch in callbacks, witch
+        assert witch in sc.DESCRIPTIONS, witch
+
+
+def test_only_echidna_has_the_witch_commands():
+    import slash_commands as sc
+    for character in ("rem", "ram"):
+        callbacks = sc._build_character_commands(character, {})
+        for witch in el.WITCH_ORDER:
+            assert witch not in callbacks
+
+
+def test_council_offers_a_menu_of_the_six():
+    """O /conselho sem bruxa abre um seletor com as seis."""
+    import inspect
+    import slash_commands as sc
+    fonte = inspect.getsource(sc._build_character_commands)
+    assert "discord.ui.Select" in fonte
+    assert "Qual bruxa você quer consultar?" in fonte
+
+
+def test_council_has_no_free_text_witch_parameter():
+    """Não dá mais para digitar o nome errado: o parâmetro saiu."""
+    import inspect
+    import slash_commands as sc
+    fonte = inspect.getsource(sc._build_character_commands)
+    trecho = fonte[fonte.index("async def conselho("):]
+    assinatura = trecho[:trecho.index(")")]
+    assert "bruxa" not in assinatura
+    assert "pergunta" in assinatura
