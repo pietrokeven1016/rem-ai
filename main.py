@@ -2392,8 +2392,8 @@ async def on_ready():
         "Confirme Message Content Intent no Developer Portal."
     )
     print(f"Canal exclusivo da Echidna: #{ECHIDNA_CHANNEL_NAME}.")
-    print("Memória individual da Echidna iniciada (arco 4, com aviso de spoiler).")
-    print("Ela não puxa conversa: só responde quando é chamada.")
+    print("Memória individual da Echidna iniciada (conhecimento até o arco 6).")
+    print("Canal dela: responde a qualquer mensagem, menos as dirigidas a outra pessoa.")
     if echidna_last_activity_at is None:
         echidna_last_activity_at = asyncio.get_running_loop().time()
     start_background_task("presence_echidna", presence_mood.presence_loop(echidna_bot, "echidna"))

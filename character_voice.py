@@ -305,9 +305,50 @@ def detect_repetition(recent_answers, candidate: str | None = None,
     )
 
 
+def _echidna_turn_guidance(latest_message: str, recent_answers=None) -> str:
+    """Direção da mensagem atual para a Echidna. Nunca é vazia: ela sempre recebe."""
+    text = strip_own_vocative(latest_message, "echidna").casefold()
+    rules = [
+        "A primeira frase deve responder diretamente à mensagem atual; não repita a pergunta.",
+        "Use mensagens anteriores apenas para resolver referências e continuidade.",
+        "Não invente fatos, lembranças, cenas, falas ou promessas para preencher lacunas.",
+        "Você não consola: entende e depois pergunta mais.",
+    ]
+
+    opinion_cues = (
+        "você acha", "voce acha", "o que pensa", "o que sente", "me acha",
+        "você gosta", "voce gosta", "qual sua opinião", "o que considera",
+        "você acredita", "voce acredita", "vale a pena", "faria",
+    )
+    if any(cue in text for cue in opinion_cues):
+        rules.append(
+            "É uma pergunta de opinião: escolha uma posição real dela e diga-a "
+            "direto. Não fuja dizendo que depende."
+        )
+
+    if any(cue in text for cue in ("bruxa", "bruxas", "satella", "pecado", "autoridade")):
+        rules.append(
+            "Assunto de bruxas e Autoridades: fale com a autoridade de quem estava "
+            "lá, com precisão, sem despejar enciclopédia."
+        )
+
+    if any(cue in text for cue in ("você sente", "voce sente", "sentimento", "amor", "gosta de mim")):
+        rules.append(
+            "Pergunta sobre sentimento: ela não sabe nomear o que sente e não finge "
+            "que sabe. Diga o que observa em si mesma, sem virar declaração."
+        )
+
+    repetition = detect_repetition(recent_answers)
+    if repetition:
+        rules.append(repetition)
+    return "DIREÇÃO PARA A MENSAGEM ATUAL:\n- " + "\n- ".join(rules)
+
+
 def build_turn_voice_guidance(character: str, latest_message: str,
                               recent_answers=None) -> str:
     key = str(character or "").strip().casefold()
+    if key == "echidna":
+        return _echidna_turn_guidance(latest_message, recent_answers)
     if key not in {"rem", "ram"}:
         raise ValueError(f"Personagem desconhecida: {character!r}")
 

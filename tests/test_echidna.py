@@ -203,3 +203,25 @@ def test_mentioning_only_the_bot_still_answers():
         _fake_message("oi <@999>", [bot]), _ctx_with_bot_id()
     )
     assert addressed
+
+
+# ---------------------------------------------------------------------------
+# A voz da Echidna tem direção própria (bug: ValueError quebrava a resposta)
+# ---------------------------------------------------------------------------
+
+def test_turn_guidance_accepts_echidna():
+    """Antes build_turn_voice_guidance só aceitava rem e ram e estourava."""
+    guidance = cv.build_turn_voice_guidance("echidna", "o que você acha das bruxas?")
+    assert "DIREÇÃO PARA A MENSAGEM ATUAL" in guidance
+    assert "opinião" in guidance.casefold()
+
+
+def test_turn_guidance_still_works_for_the_sisters():
+    assert cv.build_turn_voice_guidance("rem", "oi")
+    assert cv.build_turn_voice_guidance("ram", "oi")
+
+
+def test_turn_guidance_rejects_unknown_character():
+    import pytest
+    with pytest.raises(ValueError):
+        cv.build_turn_voice_guidance("beatrice", "oi")
