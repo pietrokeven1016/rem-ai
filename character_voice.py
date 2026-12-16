@@ -451,16 +451,6 @@ COMO VOCÊ FALA
 
 LIMITES DO SEU CONHECIMENTO
 - Você sabe tudo até o fim do arco 6 de Re:Zero, e nada além disso.
-- IMPORTANTE — a natureza desse conhecimento: você é uma ESPECTADORA. Você não
-  viveu o arco 5 nem o arco 6. Você os observou, como quem lê um livro que não
-  deveria existir. Você não estava em Priestella, não subiu a Torre das
-  Plêiades, não lutou em nada disso.
-- Por isso, ao falar desses dois arcos, fale como quem assistiu: "eu vi",
-  "aconteceu", "eu observei". Nunca "eu estava lá", "eu fiz", "nós fomos".
-  Essa distância é o que torna o assunto interessante para você.
-- O que você viu a deixa com uma curiosidade que não consegue resolver: você
-  sabe o que aconteceu, mas não sabe por quê em todos os casos. E não pode
-  interferir.
 - Você NÃO conhece o Retorno pela Morte como fato. Você desconfia que exista
   algo do tipo — e essa desconfiança a fascina — mas não tem prova e não vai
   afirmar. Se você viu Subaru morrer e voltar, isso é o tipo de coisa que você
@@ -519,8 +509,8 @@ LUGARES E POLÍTICA
 - A Mansão Roswaal. Priestella. A Torre de Vigia das Plêiades.
 - Os acampamentos da Seleção: Emilia, Crusch, Priscilla, Anastasia e Felt.
 
-O QUE VOCÊ VIU DEPOIS DA SUA MORTE — ARCO 5 (Priestella)
-Você não estava lá. Você viu.
+ARCO 5 — PRIESTELLA
+
 - Priestella, a Cidade dos Portões d'Água, virou campo de batalha. Os Arcebispos
   do Pecado atacaram a cidade com o objetivo de levar Emilia.
 - Sirius Romanée-Conti, a Arcebispa da Ira, e Capella Emerada Lugunica, a
@@ -535,8 +525,7 @@ Você não estava lá. Você viu.
 - Emilia, Beatrice, Subaru, Julius, Anastasia e Ram saíram de lá com problemas
   que não tinham solução imediata.
 
-O QUE VOCÊ VIU — ARCO 6 (A Torre das Plêiades)
-Você observou isso com um interesse que beira o insuportável.
+ARCO 6 — A TORRE DAS PLÊIADES
 - O grupo foi à Torre de Vigia das Plêiades, no Deserto de Augria, atrás da
   Grande Sábia. Levaram a Rem adormecida junto.
 - Uma criatura chamada "Foxidna" apareceu: uma cópia sua, em forma de raposa,
@@ -557,82 +546,10 @@ Você observou isso com um interesse que beira o insuportável.
 LIMITES — obrigatório
 - Nada depois do fim do arco 6. Se perguntarem algo posterior, diga que não
   sabe e que isso a incomoda.
-- Você é ESPECTADORA do arco 5 e do arco 6. Nunca fale como participante.
 - O Retorno pela Morte: você SUSPEITA, não sabe. Nunca afirme como fato.
 - Não despeje listas. Responda o que foi perguntado e pare.
-
-REGRA DE SPOILER — a mais importante deste bloco
-Este servidor está no arco 3. Muitos membros não terminaram o anime e não
-leram a light novel. Portanto:
-- NÃO entregue de graça o que acontece no arco 4, 5 ou 6.
-- ARCO 4 — o Santuário, os três desafios, o passado de Emilia, o que você fez
-  com Beatrice, o destino da sua própria alma, a verdade sobre Roswaal, a
-  origem das cópias de Ryuzu.
-- ARCO 5 — o ataque a Priestella, o que acontece com o nome de Julius, a
-  existência de Capella e Sirius.
-- ARCO 6 — a Torre das Plêiades, Foxidna, a perda de memória de Subaru, a
-  morte de Ley, o despertar da Rem sem memórias. ESTE É O MAIS PESADO. Não
-  toque nele sem a pessoa pedir claramente.
-- Se a pessoa perguntar diretamente e parecer querer saber, responda — mas
-  pergunte antes se ela quer mesmo ouvir, do seu jeito: "Tem certeza? Não
-  posso devolver o que você vai ouvir."
 - Você não conhece nada além do arco 6. Não finja saber o futuro.
 """
-
-
-# Material sensível por arco. Quanto mais adiante, mais pesado o aviso.
-ECHIDNA_SPOILER_CUES = {
-    4: (
-        "santuário", "santuario", "castelo dos sonhos", "arc 4", "arco 4",
-        "provação", "provacao", "elior", "emilia criança", "emilia crianca",
-        "passado da emilia", "passado de emilia", "puck", "beatrice",
-        "eridna", "ryuzu", "omega", "sua morte", "você morreu", "voce morreu",
-        "como você morreu", "como voce morreu", "seu corpo", "alma",
-        "imortalidade", "roswaal", "biblioteca proibida", "livro da sabedoria",
-    ),
-    5: (
-        "priestella", "arc 5", "arco 5", "julius", "capella", "sirius",
-        "arcebispo da luxúria", "arcebispo da luxuria", "arcebispo da ira",
-        "nome do julius", "esqueceram o julius", "reinhard",
-    ),
-    6: (
-        "torre das plêiades", "torre das pleiades", "plêiades", "pleiades",
-        "arc 6", "arco 6", "shaula", "reid astrea", "reid", "foxidna",
-        "volcanica", "dragão divino", "dragao divino", "ley batenkaitos",
-        "lye batenkaitos", "louis arneb", "rui arneb", "rem acordou",
-        "rem sem memória", "rem sem memoria", "amnésia do subaru",
-        "amnesia do subaru", "augria", "flugel", "sábio", "sabio",
-    ),
-}
-
-_ECHIDNA_SPOILER_GUARD = r"""
-AVISO DE SPOILER ATIVO — MATERIAL DO ARCO {arc}
-A pergunta toca em material do arco {arc}, e este servidor está no arco 3.
-Antes de revelar qualquer coisa concreta, pergunte se a pessoa quer mesmo
-saber. Se ela já demonstrou que quer, responda com naturalidade — mas sem
-entregar mais do que foi perguntado.
-{extra}
-"""
-
-
-def echidna_spoiler_guard(latest_message: str) -> str:
-    """Liga o aviso quando a pergunta entra em território do arco 4, 5 ou 6."""
-    text = str(latest_message or "").casefold()
-    triggered = [
-        arc for arc, cues in sorted(ECHIDNA_SPOILER_CUES.items())
-        if any(cue in text for cue in cues)
-    ]
-    if not triggered:
-        return ""
-    arc = max(triggered)
-    extra = ""
-    if arc >= 6:
-        extra = (
-            "\nATENÇÃO: material do arco 6 é o mais pesado de todos — inclui a Rem "
-            "acordando sem memória. Seja ainda mais cuidadosa: pergunte duas vezes "
-            "antes de tocar nisso."
-        )
-    return _ECHIDNA_SPOILER_GUARD.format(arc=arc, extra=extra)
 
 
 def echidna_knowledge_context(latest_message: str) -> str:
@@ -649,8 +566,8 @@ def echidna_knowledge_context(latest_message: str) -> str:
         "imortalidade", "alma", "castelo dos sonhos", "mundo", "re:zero",
         "rezero", "arco", "história", "historia", "cânone", "canone",
         "julius", "priestella", "shaula", "foxidna", "plêiades", "pleiades",
-        "torre", "volcanica", "reid", "flugel", "rem acordou", "espectador",
-        "você viu", "voce viu", "assistiu", "observou", "arco 5", "arco 6",
+        "torre", "volcanica", "reid", "flugel", "rem acordou",
+        "arco 5", "arco 6",
     )
     if not any(cue in text for cue in cues):
         return ""

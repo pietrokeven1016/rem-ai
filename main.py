@@ -1989,10 +1989,7 @@ def update_ram_relationship_from_message(user_id, content, assume_directed=True)
 def generate_echidna_response(user_id, person_name=None, social_targets=None,
                               channel_id=None, previous_relationship=None):
     """Gera resposta da Echidna; retorna texto, sticker e promessas para marcar."""
-    from character_voice import (
-        echidna_knowledge_context, echidna_spoiler_guard,
-        build_turn_voice_guidance,
-    )
+    from character_voice import echidna_knowledge_context, build_turn_voice_guidance
 
     relationship = memory_echidna.get_relationship(user_id)
     user_memory = memory_echidna.get_user_memory(user_id)
@@ -2015,9 +2012,6 @@ def generate_echidna_response(user_id, person_name=None, social_targets=None,
     knowledge = echidna_knowledge_context(latest_message)
     if knowledge:
         system_prompt += "\n\n" + knowledge
-    guard = echidna_spoiler_guard(latest_message)
-    if guard:
-        system_prompt += "\n\n" + guard
 
     recent_answers = [
         row.get("content") for row in (history or []) if row.get("role") == "assistant"

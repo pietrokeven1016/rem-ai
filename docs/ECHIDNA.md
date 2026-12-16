@@ -166,56 +166,25 @@ não limitação técnica.
 ## 7. Decisões tomadas
 
 1. **Personagem:** Echidna. A Beatrice fica adiada.
-2. **Conhecimento:** até o fim do **arco 6** — mas como **espectadora** dos
-   arcos 5 e 6, não como participante.
+2. **Conhecimento:** até o fim do **arco 6**. Sem filtro de spoiler.
 3. **Canal:** exclusivo dela (`ECHIDNA_CHANNEL_NAME`, padrão `castelo-dos-sonhos`).
    Separada das irmãs, como pedido.
 4. **Miasma:** não aplicado. Só a sensação de desconforto, na voz dela.
 5. **Beatrice:** é ferida que ela não admite; desvia com frase curta.
 
-## 8. Como o spoiler é tratado
+## 8. Conhecimento até o arco 6
 
-Este servidor está no arco 3. A Echidna sabe até o arco 6 — mas o jeito como
-ela sabe é o que protege quem não terminou.
+Ela sabe os arcos 5 e 6 e fala deles normalmente, sem aviso prévio.
 
-### Ela é espectadora, não participante
-
-Ela **não viveu** os arcos 5 e 6. Ela os **observou**, como quem lê um livro
-que não deveria existir. Por isso fala assim:
-
-> "Eu vi." · "Aconteceu." · "Eu observei."
-
-E nunca assim:
-
-> ~~"Eu estava lá."~~ · ~~"Nós fomos."~~ · ~~"Eu lutei."~~
-
-Isso resolve dois problemas de uma vez: ela sabe de tudo, e continua sendo a
-Echidna (que não sai do Castelo dos Sonhos).
-
-### Três camadas de proteção
-
-**1. Bloco de conhecimento condicional.** `ECHIDNA_KNOWLEDGE` só entra no prompt
-quando a pergunta pede lore (bruxas, magia, Priestella, Plêiades, arco…).
-
-**2. Aviso por arco.** `echidna_spoiler_guard()` detecta o arco mais pesado da
-pergunta e manda ela **perguntar antes de revelar**:
-
-| Arco | Material | Aviso |
-|---|---|---|
-| 4 | Santuário, provações, passado da Emilia, Beatrice, morte dela | normal |
-| 5 | Priestella, Capella, Sirius, o nome de Julius | normal |
-| 6 | Plêiades, Shaula, Reid, Foxidna, Rem acordando sem memória | **reforçado** |
-
-**3. Instrução explícita** do que ela não entrega de graça em cada arco. O arco 6
-é marcado como o mais pesado: ela pergunta duas vezes antes de tocar na Rem.
-
-Resultado: quem não terminou o anime não toma spoiler sem pedir.
+O bloco `ECHIDNA_KNOWLEDGE` só entra no prompt quando a pergunta pede lore
+(bruxas, magia, Priestella, Plêiades, arco…). Isso economiza contexto e evita
+que ela despeje enciclopédia em conversa fiada.
 
 ## 9. O que já está no código
 
 | Arquivo | O que faz |
 |---|---|
-| `character_voice.py` | `ECHIDNA_PERSONALITY`, `ECHIDNA_VOICE_GUIDE`, `ECHIDNA_KNOWLEDGE`, `echidna_knowledge_context()`, `echidna_spoiler_guard()` |
+| `character_voice.py` | `ECHIDNA_PERSONALITY`, `ECHIDNA_VOICE_GUIDE`, `ECHIDNA_KNOWLEDGE`, `echidna_knowledge_context()` |
 | `memory_echidna.py` | memória própria + lembranças de admin |
 | `bot_echidna.py` | `on_message` dela, com trava de canal e de chamada |
 | `routing.py` | `is_calling_echidna_by_name()` |
@@ -224,7 +193,7 @@ Resultado: quem não terminou o anime não toma spoiler sem pedir.
 | `main.py` | terceiro cliente Discord, árvore de comandos, `generate_echidna_response()` |
 | `stickers.py` | cliente opcional da Echidna |
 | `supabase/migracao_v10.sql` | 4 tabelas novas + constraints ajustadas |
-| `tests/test_echidna.py` | 20 testes de voz, spoiler, roteamento e interações |
+| `tests/test_echidna.py` | 18 testes de voz, conhecimento, roteamento e interações |
 
 **Ela não puxa conversa.** Não tem `spontaneous_ping_loop` nem aniversário
 automático: quem quer falar com ela vai até o Castelo dos Sonhos.
