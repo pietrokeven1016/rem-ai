@@ -4,9 +4,6 @@ from __future__ import annotations
 import asyncio
 import discord
 
-from commands import RELATIONSHIP_ADMIN_ID
-
-
 PANEL_COLOR = discord.Color.from_rgb(142, 110, 190)
 
 

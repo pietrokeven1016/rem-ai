@@ -17,8 +17,32 @@ def _target_user_id(message, argument: str = ""):
     return str(message.author.id), str(message.author.display_name)
 
 
-# Somente este ID pode alterar relacionamentos manualmente.
-RELATIONSHIP_ADMIN_ID = "928304614594449459"
+# Somente estes IDs podem usar os comandos administrativos.
+# Configurado por variável de ambiente ADMIN_USER_IDS (IDs separados por vírgula).
+# Se a variável não estiver definida, cai no proprietário original do projeto,
+# para que um deploy sem a variável não fique sem administrador.
+_OWNER_FALLBACK_ID = "928304614594449459"
+
+
+def _parse_admin_ids(raw: str | None) -> frozenset[str]:
+    return frozenset(
+        piece.strip()
+        for piece in str(raw or "").replace(";", ",").split(",")
+        if piece.strip().isdigit()
+    )
+
+
+ADMIN_USER_IDS = _parse_admin_ids(os.getenv("ADMIN_USER_IDS")) or frozenset({_OWNER_FALLBACK_ID})
+
+# Mantido por compatibilidade com o código e os testes que já usavam este nome:
+# é o primeiro ID configurado (o proprietário).
+RELATIONSHIP_ADMIN_ID = next(iter(sorted(ADMIN_USER_IDS)))
+
+
+def is_admin_user(user) -> bool:
+    """True se o autor/usuário do Discord está na lista de administradores."""
+    return str(getattr(user, "id", "")) in ADMIN_USER_IDS
+
 
 _RELATIONSHIP_FIELDS = {
     "confianca": ("trust_score", "trust_delta", "Confiança"),
@@ -33,7 +57,7 @@ async def _handle_relationship_adjustment(message, content, rem_memory, ram_memo
     if not re.match(r"^!admin_relacoes\s+ajustar(?:\s|$)", content, re.IGNORECASE):
         return False
 
-    if str(getattr(message.author, "id", "")) != RELATIONSHIP_ADMIN_ID:
+    if not is_admin_user(message.author):
         await message.reply(
             "Você não tem permissão para alterar relacionamentos. Este comando é exclusivo do proprietário.",
             mention_author=False,
@@ -114,9 +138,23 @@ async def _handle_relationship_adjustment(message, content, rem_memory, ram_memo
 
 
 async def handle_admin_relations_command(message, rem_memory, ram_memory):
+    """Consulta (e, para administradores, ajuste) dos relacionamentos.
+
+    A consulta é restrita aos administradores configurados em ADMIN_USER_IDS:
+    ela expõe confiança, afinidade e irritação de outra pessoa, que são dados
+    privados e não devem ficar legíveis por qualquer membro do servidor.
+    """
     content = str(message.content or "").strip()
     if not content.lower().startswith("!admin_relacoes"):
         return False
+    if not is_admin_user(message.author):
+        await message.reply(
+            "Você não tem permissão para usar este comando. Ele é exclusivo da administração do servidor.",
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        print(f"[RELACOES] Consulta negada para {getattr(message.author, 'id', 'desconhecido')}.")
+        return True
     if await _handle_relationship_adjustment(message, content, rem_memory, ram_memory):
         return True
     argument = content[len("!admin_relacoes"):].strip()
@@ -184,7 +222,7 @@ async def handle_admin_memory_panel(message, memory_module):
     if content.casefold() != "/painel":
         return False
 
-    if str(getattr(getattr(message, "author", None), "id", "")) != RELATIONSHIP_ADMIN_ID:
+    if not is_admin_user(getattr(message, "author", None)):
         await message.reply(
             "Você não tem permissão para abrir o painel administrativo.",
             mention_author=False,

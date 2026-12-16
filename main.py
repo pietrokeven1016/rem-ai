@@ -39,7 +39,7 @@ import promises
 import social_memory
 import diary
 from social_memory import capture_mentioned_social_claims
-from commands import RELATIONSHIP_ADMIN_ID, handle_admin_relations_command, handle_admin_memory_panel, handle_my_promises_command
+from commands import is_admin_user, handle_admin_relations_command, handle_admin_memory_panel, handle_my_promises_command
 from bot_rem import handle_rem_message
 from bot_ram import handle_ram_message
 from routing import is_calling_ram_by_name
@@ -86,7 +86,7 @@ admin_commands_synced = False
     description="Abre o painel privado para gerenciar as memórias de Rem e Ram.",
 )
 async def admin_memory_slash_command(interaction: discord.Interaction):
-    if str(interaction.user.id) != RELATIONSHIP_ADMIN_ID:
+    if not is_admin_user(interaction.user):
         await interaction.response.send_message(
             "Você não tem permissão para abrir o painel administrativo.",
             ephemeral=True,
