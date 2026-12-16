@@ -58,3 +58,53 @@ order by table_name, ordinal_position;
 ## Mudanças futuras
 
 Toda alteração de banco entra como um arquivo novo nesta pasta (`migracao_v8.sql`, etc.) e um commit. Nunca altere `schema.sql` sem refletir a mudança numa migração — o `schema.sql` descreve o estado atual, a migração descreve o caminho.
+
+
+---
+
+## v8 — convivência, memória emocional e assuntos em andamento
+
+Rode **depois** da v7, no SQL Editor:
+
+```
+supabase/migracao_v8.sql
+```
+
+Ela é aditiva e idempotente. O que entra:
+
+| Tabela / coluna | Para quê |
+|---|---|
+| `conversation_history.channel_id` e `.author_name` | a personagem saber **quem** falou e em qual canal, tratando duas pessoas na mesma conversa como duas pessoas |
+| `ram_conversation_history.channel_id` e `.author_name` | o mesmo para a Ram |
+| `emotional_memories` | momentos marcantes (desculpa, ofensa, afeto, vulnerabilidade) que não decaem |
+| `lasting_consequences` | o que mudou de forma permanente no jeito de tratar alguém |
+| `open_threads` | assuntos que ficaram pela metade e podem ser retomados |
+| `social_memory.verified_by` / `.verified_at` | quem verificou um relato e quando |
+| `verification_status` aceitando `confirmado` / `desmentido` | verificação de relatos |
+
+### Depois da migração
+
+1. Rode o backup antes, se quiser segurança: `python scripts/backup_supabase.py`.
+2. Redeploy no FadeHost para o código novo entrar no ar.
+
+### Comandos novos
+
+```
+!verificar_relato                 lista os relatos recentes com o id de cada um
+!verificar_relato 12 confirmar    marca o relato 12 como confirmado
+!verificar_relato 12 desmentir    marca o relato 12 como desmentido
+!verificar_relato 12 resetar      volta para "não verificado"
+```
+
+Só a administração (definida em `ADMIN_USER_IDS`) pode usar.
+
+### Backup e restauração
+
+```
+python scripts/backup_supabase.py                          # grava em backups/
+python scripts/restore_supabase.py backups/arquivo.json --dry-run
+python scripts/restore_supabase.py backups/arquivo.json --yes
+```
+
+O backup só lê. A restauração não grava nada sem `--yes`.
+Os arquivos de backup contêm dados privados dos membros: a pasta `backups/` está no `.gitignore`.

@@ -243,3 +243,67 @@ async def handle_admin_memory_panel(message, memory_module):
             allowed_mentions=discord.AllowedMentions.none(),
         )
     return True
+
+
+async def handle_verify_social_command(message, memory_module):
+    """`!verificar_relato` — lista relatos ou confirma/desmente um deles.
+
+    Restrito à administração: verificar um relato muda o que a personagem
+    trata como informação segura sobre outra pessoa.
+    """
+    content = str(getattr(message, "content", "") or "").strip()
+    if not content.casefold().startswith("!verificar_relato"):
+        return False
+
+    if not is_admin_user(getattr(message, "author", None)):
+        await message.reply(
+            "Você não tem permissão para usar este comando. Ele é exclusivo da administração do servidor.",
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        print(f"[RELATOS] Tentativa não autorizada por {getattr(message.author, 'id', 'desconhecido')}.")
+        return True
+
+    from social_memory import parse_verification_command, verify_claim
+
+    claim_id, status = parse_verification_command(content)
+    if claim_id is None:
+        # Sem id: lista os relatos recentes com o id de cada um.
+        try:
+            rows = memory_module.get_recent_social_claims(limit=10)
+        except Exception as error:
+            print(f"[RELATOS] Falha ao listar: {type(error).__name__}: {str(error)[:200]}")
+            await message.reply("Não consegui consultar os relatos agora.", mention_author=False,
+                                allowed_mentions=discord.AllowedMentions.none())
+            return True
+        if not rows:
+            await message.reply("Não há relatos registrados.", mention_author=False,
+                                allowed_mentions=discord.AllowedMentions.none())
+            return True
+        lines = ["**Relatos recentes** (id · status · quem contou sobre quem):"]
+        for row in rows:
+            status_label = {
+                "confirmado": "✅ confirmado",
+                "desmentido": "❌ desmentido",
+            }.get(str(row.get("verification_status") or "").casefold(), "❔ não verificado")
+            lines.append(
+                f"`{row.get('id')}` · {status_label} · "
+                f"{row.get('source_name') or '?'} → {row.get('subject_name') or '?'}: "
+                f"{str(row.get('claim_text') or '')[:120]}"
+            )
+        lines.append("\nUse `!verificar_relato <id> confirmar` ou `... desmentir`.")
+        await message.reply("\n".join(lines)[:1900], mention_author=False,
+                            allowed_mentions=discord.AllowedMentions.none())
+        return True
+
+    author = getattr(message, "author", None)
+    ok = verify_claim(memory_module, claim_id, status, f"admin:{getattr(author, 'id', '')}")
+    if ok:
+        label = {"confirmado": "confirmado", "desmentido": "desmentido"}.get(status, "marcado como não verificado")
+        await message.reply(f"Relato `{claim_id}` {label}.", mention_author=False,
+                            allowed_mentions=discord.AllowedMentions.none())
+        print(f"[RELATOS] {claim_id} -> {status} por {getattr(author, 'id', '')}.")
+    else:
+        await message.reply(f"Não consegui atualizar o relato `{claim_id}`.", mention_author=False,
+                            allowed_mentions=discord.AllowedMentions.none())
+    return True

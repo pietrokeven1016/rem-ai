@@ -24,7 +24,8 @@ begin
         'rem_private_diary', 'social_memory',
         'ram_conversation_history', 'ram_user_memory', 'ram_user_relationships',
         'ram_social_memory', 'ram_private_diary', 'sisters_shared_memory',
-        'character_promises'
+        'character_promises', 'emotional_memories', 'lasting_consequences',
+        'open_threads'
     ]
     loop
         if exists (

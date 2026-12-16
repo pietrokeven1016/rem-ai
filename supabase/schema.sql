@@ -3,7 +3,7 @@
 -- =====================================================================
 -- Este arquivo é a FONTE DE VERDADE do esquema do projeto.
 -- Reconstruído a partir do código e das tabelas existentes no projeto
--- Supabase "rem-memory" (12 tabelas em 16/12/2026).
+-- Supabase "rem-memory" (12 tabelas em 16/12/2026, 16 a partir da v8).
 --
 -- `rem_shared_memory` foi removida: não era lida nem escrita por nenhum fluxo
 -- do bot. A memória compartilhada de verdade é `sisters_shared_memory`.
@@ -61,11 +61,15 @@ create table if not exists public.conversation_history (
     user_id     text        not null,
     role        text        not null check (role in ('user', 'assistant')),
     content     text        not null,
+    channel_id  text,
+    author_name text,
     created_at  timestamptz not null default now()
 );
 
 create index if not exists idx_conversation_history_user_id
     on public.conversation_history (user_id, id desc);
+create index if not exists idx_conversation_history_channel
+    on public.conversation_history (channel_id, id desc);
 
 create table if not exists public.user_memory (
     user_id      text        primary key,
@@ -101,7 +105,10 @@ create table if not exists public.social_memory (
     source_name          text        not null default '',
     claim_text           text        not null,
     claim_type           text        not null default 'relato',
-    verification_status  text        not null default 'nao_verificado',
+    verification_status  text        not null default 'nao_verificado'
+                         check (verification_status in ('nao_verificado', 'confirmado', 'desmentido')),
+    verified_by          text,
+    verified_at          timestamptz,
     created_at           timestamptz not null default now()
 );
 
@@ -120,11 +127,15 @@ create table if not exists public.ram_conversation_history (
     user_id     text        not null,
     role        text        not null check (role in ('user', 'assistant')),
     content     text        not null,
+    channel_id  text,
+    author_name text,
     created_at  timestamptz not null default now()
 );
 
 create index if not exists idx_ram_conversation_history_user_id
     on public.ram_conversation_history (user_id, id desc);
+create index if not exists idx_ram_conversation_history_channel
+    on public.ram_conversation_history (channel_id, id desc);
 
 create table if not exists public.ram_user_memory (
     user_id      text        primary key,
@@ -154,7 +165,10 @@ create table if not exists public.ram_social_memory (
     source_name          text        not null default '',
     claim_text           text        not null,
     claim_type           text        not null default 'relato',
-    verification_status  text        not null default 'nao_verificado',
+    verification_status  text        not null default 'nao_verificado'
+                         check (verification_status in ('nao_verificado', 'confirmado', 'desmentido')),
+    verified_by          text,
+    verified_at          timestamptz,
     created_at           timestamptz not null default now()
 );
 
@@ -168,6 +182,64 @@ create table if not exists public.ram_private_diary (
     entry_text  text        not null,
     created_at  timestamptz not null default now()
 );
+
+
+-- =====================================================================
+-- 2b. Memória emocional, consequências duradouras e assuntos em andamento
+-- =====================================================================
+
+create table if not exists public.emotional_memories (
+    id            bigint generated always as identity primary key,
+    character     text        not null check (character in ('rem', 'ram')),
+    user_id       text        not null,
+    user_name     text        not null default '',
+    channel_id    text,
+    kind          text        not null
+                  check (kind in ('afeto', 'ofensa', 'desculpa', 'vulnerabilidade',
+                                  'orgulho', 'decepcao', 'brincadeira')),
+    intensity     smallint    not null default 1 check (intensity between 1 and 5),
+    summary       text        not null,
+    source_text   text,
+    created_at    timestamptz not null default now()
+);
+
+create index if not exists idx_emotional_memories_user
+    on public.emotional_memories (character, user_id, created_at desc);
+create index if not exists idx_emotional_memories_channel
+    on public.emotional_memories (character, channel_id, created_at desc);
+
+create table if not exists public.lasting_consequences (
+    id            bigint generated always as identity primary key,
+    character     text        not null check (character in ('rem', 'ram')),
+    user_id       text        not null,
+    user_name     text        not null default '',
+    consequence   text        not null,
+    cause         text,
+    active        boolean     not null default true,
+    created_at    timestamptz not null default now(),
+    updated_at    timestamptz not null default now()
+);
+
+create index if not exists idx_lasting_consequences_user
+    on public.lasting_consequences (character, user_id, active);
+
+create table if not exists public.open_threads (
+    id            bigint generated always as identity primary key,
+    character     text        not null check (character in ('rem', 'ram')),
+    user_id       text        not null,
+    user_name     text        not null default '',
+    channel_id    text,
+    topic         text        not null,
+    detail        text,
+    status        text        not null default 'aberto'
+                  check (status in ('aberto', 'retomado', 'encerrado')),
+    last_touched_at timestamptz not null default now(),
+    created_at    timestamptz not null default now(),
+    updated_at    timestamptz not null default now()
+);
+
+create index if not exists idx_open_threads_user
+    on public.open_threads (character, user_id, status, last_touched_at desc);
 
 
 -- =====================================================================
@@ -248,6 +320,8 @@ select public.apply_updated_at_trigger('user_relationships');
 select public.apply_updated_at_trigger('ram_user_relationships');
 select public.apply_updated_at_trigger('sisters_shared_memory');
 select public.apply_updated_at_trigger('character_promises');
+select public.apply_updated_at_trigger('lasting_consequences');
+select public.apply_updated_at_trigger('open_threads');
 
 
 -- =====================================================================
@@ -270,6 +344,9 @@ alter table public.ram_social_memory         enable row level security;
 alter table public.ram_private_diary         enable row level security;
 alter table public.sisters_shared_memory     enable row level security;
 alter table public.character_promises        enable row level security;
+alter table public.emotional_memories        enable row level security;
+alter table public.lasting_consequences      enable row level security;
+alter table public.open_threads              enable row level security;
 
 -- Revoga qualquer acesso herdado de `anon` e `authenticated`.
 -- A `service_role` mantém acesso total (padrão do Supabase).
@@ -282,7 +359,8 @@ begin
         'rem_private_diary', 'social_memory',
         'ram_conversation_history', 'ram_user_memory', 'ram_user_relationships',
         'ram_social_memory', 'ram_private_diary', 'sisters_shared_memory',
-        'character_promises'
+        'character_promises', 'emotional_memories', 'lasting_consequences',
+        'open_threads'
     ]
     loop
         execute format('revoke all on public.%I from anon, authenticated;', t);
@@ -335,7 +413,7 @@ alter table public.ram_user_relationships
 -- =====================================================================
 -- 8. Fim
 -- =====================================================================
--- Conferência rápida: deve listar 12 tabelas + 1 view.
+-- Conferência rápida: deve listar 16 tabelas + 1 view.
 --
 --   select table_name from information_schema.tables
 --   where table_schema = 'public' order by table_name;

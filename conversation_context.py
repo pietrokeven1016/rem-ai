@@ -1,0 +1,299 @@
+"""Contexto de convivência: quem está na conversa, marcas emocionais,
+consequências duradouras e assuntos em andamento.
+
+Tudo aqui é determinístico: monta texto para o prompt a partir do que está
+no Supabase. Nenhuma chamada de IA acontece neste módulo.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+
+# ---------------------------------------------------------------------
+# Sinais emocionais detectados localmente
+# ---------------------------------------------------------------------
+# A intenção é registrar só o que é forte o bastante para importar depois.
+# Tudo aqui é heurístico e conservador: na dúvida, não registra.
+
+_SIGNALS = (
+    # (tipo, intensidade, regex)
+    ("desculpa", 3, re.compile(
+        r"\b(?:me desculpa|me desculpe|desculpa de verdade|desculpa mesmo|"
+        r"foi mal mesmo|errei com voc[eê]|reconhe[cç]o que errei|"
+        r"pe[cç]o desculpas)\b", re.I)),
+    ("vulnerabilidade", 3, re.compile(
+        r"\b(?:n[aã]o consigo mais|estou muito mal|estou triste|me sinto sozinh[oa]|"
+        r"perdi algu[eé]m|n[aã]o tenho ningu[eé]m|foi um dia horr[ií]vel|"
+        r"tenho medo de|n[aã]o durmo direito|estou cansad[oa] de tudo)\b", re.I)),
+    ("afeto", 3, re.compile(
+        r"\b(?:voc[eê] [eé] importante para mim|gosto muito de voc[eê]|"
+        r"obrigad[oa] por existir|voc[eê] me faz bem|te considero muito|"
+        r"voc[eê] [eé] especial|confio em voc[eê])\b", re.I)),
+    ("orgulho", 2, re.compile(
+        r"\b(?:consegui|passei no|ganhei o|deu certo|fui aprovad[oa]|"
+        r"terminei o projeto|venci)\b", re.I)),
+    ("decepcao", 3, re.compile(
+        r"\b(?:esperava mais de voc[eê]|estou decepcionad[oa]|"
+        r"achei que voc[eê] fosse diferente|me senti ignorad[oa])\b", re.I)),
+)
+
+# Ofensas fortes que merecem ficar registradas como memória, não só como
+# pontuação de irritação que decai.
+_STRONG_OFFENSE = re.compile(
+    r"\b(?:idiota|imbecil|in[uú]til|pat[eé]tic[oa]|verme|lixo de|"
+    r"vai se ferrar|vai tomar no cu|te odeio|cala a boca sua)\b", re.I)
+
+# Frases que abrem um assunto que provavelmente continua depois.
+_THREAD_OPENERS = (
+    re.compile(r"\b(?:depois te conto|vou te contar|amanh[aã] eu conto|"
+               r"preciso te contar|tenho que te contar|te conto depois)\b", re.I),
+    re.compile(r"\b(?:estou pensando em|estou em d[uú]vida sobre|"
+               r"n[aã]o sei se devo)\b", re.I),
+    re.compile(r"\b(?:me lembra de|n[aã]o esque[cç]a que eu|"
+               r"lembra daquele assunto)\b", re.I),
+)
+
+
+def _snippet(text: str, limit: int = 200) -> str:
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    return clean[:limit]
+
+
+def detect_emotional_signal(message: str) -> dict | None:
+    """Devolve {kind, intensity, summary} quando a mensagem tem marca emocional."""
+    text = str(message or "").strip()
+    if not text or len(text) < 6:
+        return None
+
+    if _STRONG_OFFENSE.search(text):
+        return {
+            "kind": "ofensa",
+            "intensity": 4,
+            "summary": _snippet(text),
+        }
+
+    for kind, intensity, pattern in _SIGNALS:
+        if pattern.search(text):
+            return {"kind": kind, "intensity": intensity, "summary": _snippet(text)}
+    return None
+
+
+def detect_thread_opener(message: str) -> str | None:
+    """Devolve o assunto que ficou em aberto, ou None."""
+    text = str(message or "").strip()
+    if not text:
+        return None
+    for pattern in _THREAD_OPENERS:
+        if pattern.search(text):
+            return _snippet(text, 200)
+    return None
+
+
+# ---------------------------------------------------------------------
+# Consequências duradouras a partir do relacionamento
+# ---------------------------------------------------------------------
+
+def consequences_from_relationship(character: str, relationship: dict | None) -> list[str]:
+    """Traduz faixas do relacionamento em frases permanentes de postura.
+
+    Isso evita ter de escrever essas frases à mão no banco: a consequência
+    nasce da própria pontuação e muda de faixa quando ela muda.
+    """
+    if not relationship:
+        return []
+    trust = int(relationship.get("trust_score") or 50)
+    affinity = int(relationship.get("affinity_score") or 50)
+    irritation = int(relationship.get("irritation_score") or 0)
+    name = "Rem" if str(character).casefold() == "rem" else "Ram"
+    out: list[str] = []
+    if irritation >= 45 or trust <= 25:
+        out.append(
+            f"{name} não confia nesta pessoa e mantém distância; não volta ao tom de antes "
+            "sem uma mudança real de atitude."
+        )
+    elif irritation >= 12 or trust <= 42:
+        out.append(f"{name} está reservada com esta pessoa e evita intimidade.")
+    elif trust >= 72 and affinity >= 75 and irritation < 18:
+        out.append(
+            f"{name} considera esta pessoa próxima: pode ser sincera, brincar e se preocupar "
+            "sem pedir licença."
+        )
+    return out
+
+
+# ---------------------------------------------------------------------
+# Texto para o prompt
+# ---------------------------------------------------------------------
+
+def _parse_iso(value):
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+
+
+def build_presence_context(character: str, channel_rows, current_user_id,
+                           current_user_name) -> str:
+    """Descreve quem está na conversa e quem acabou de chegar.
+
+    `channel_rows` vem de memory.get_channel_history(): linhas recentes do
+    canal, de todas as pessoas, em ordem cronológica.
+    """
+    rows = [row for row in (channel_rows or []) if str(row.get("role")) == "user"]
+    if not rows:
+        return ""
+
+    name = "Rem" if str(character).casefold() == "rem" else "Ram"
+    current_user_id = str(current_user_id)
+
+    # Ordem de aparição e quantas falas cada pessoa teve.
+    seen: list[tuple[str, str]] = []
+    counts: dict[str, int] = {}
+    last_seen_index: dict[str, int] = {}
+    for index, row in enumerate(rows):
+        uid = str(row.get("user_id") or "")
+        if not uid:
+            continue
+        label = str(row.get("author_name") or "").strip() or "membro"
+        if uid not in counts:
+            seen.append((uid, label))
+        counts[uid] = counts.get(uid, 0) + 1
+        last_seen_index[uid] = index
+
+    if not seen:
+        return ""
+
+    total = len(rows)
+    lines = [f"PESSOAS NA CONVERSA AGORA (canal único, {total} mensagens recentes):"]
+
+    for uid, label in seen:
+        mark = " <== é quem acabou de falar com você" if uid == current_user_id else ""
+        lines.append(f"- {label}: {counts[uid]} mensagem(ns) recente(s){mark}")
+
+    others = [label for uid, label in seen if uid != current_user_id]
+    if others:
+        lines.append("")
+        lines.append(
+            f"{name} está falando com MAIS DE UMA PESSOA nesta conversa. Trate cada uma "
+            f"como indivíduo: {', '.join(others)} não é a mesma pessoa que "
+            f"{current_user_name or 'quem acabou de falar'}."
+        )
+        lines.append(
+            "- Responda a quem falou agora, mas leve em conta o que as outras pessoas disseram "
+            "antes. Se alguém chegou no meio de um assunto, pode reconhecer a chegada e retomar "
+            "o assunto quando fizer sentido — sem repetir tudo o que já foi dito."
+        )
+        lines.append(
+            "- Nunca atribua a uma pessoa algo que outra disse. Se o assunto anterior era de "
+            "outra pessoa, diga de quem era se for mencionar."
+        )
+    else:
+        lines.append("")
+        lines.append(
+            f"Só {current_user_name or 'esta pessoa'} está falando com {name} agora. "
+            "Não invente outras pessoas na conversa."
+        )
+
+    # Quem falou antes do atual e está quieto há algumas mensagens.
+    recent_ids = [str(row.get("user_id") or "") for row in rows[-4:]]
+    quiet = [
+        label for uid, label in seen
+        if uid != current_user_id and uid not in recent_ids
+    ]
+    if quiet:
+        lines.append(
+            f"- {', '.join(quiet)} participou há pouco e está em silêncio; não fale como se "
+            "essa pessoa tivesse saído nem invente o que ela pensa."
+        )
+
+    return "\n".join(lines)
+
+
+def build_emotional_context(character: str, memories) -> str:
+    """Monta o bloco de memórias emocionais sobre a pessoa."""
+    rows = list(memories or [])
+    if not rows:
+        return ""
+    name = "Rem" if str(character).casefold() == "rem" else "Ram"
+    labels = {
+        "afeto": "momento de afeto",
+        "ofensa": "ofensa",
+        "desculpa": "desculpa",
+        "vulnerabilidade": "momento de vulnerabilidade",
+        "orgulho": "conquista contada",
+        "decepcao": "decepção",
+        "brincadeira": "brincadeira",
+    }
+    lines = [f"MARCAS EMOCIONAIS COM ESTA PESSOA (o que {name} lembra com peso, não é pontuação):"]
+    for row in rows[:5]:
+        kind = labels.get(str(row.get("kind") or ""), str(row.get("kind") or "momento"))
+        when = _parse_iso(row.get("created_at"))
+        date_label = when.strftime("%d/%m") if when else "data não registrada"
+        intensity = int(row.get("intensity") or 1)
+        weight = "forte" if intensity >= 4 else "moderada" if intensity >= 2 else "leve"
+        lines.append(f"- {date_label} — {kind} ({weight}): {_snippet(row.get('summary'), 180)}")
+    lines.append(
+        "Use isso para acertar o tom, não para cobrar. Não recite a lista nem diga que "
+        "guarda registros: fale como lembrança natural."
+    )
+    return "\n".join(lines)
+
+
+def build_consequences_context(character: str, stored, relationship) -> str:
+    """Consequências duradouras: as gravadas no banco e as derivadas da faixa."""
+    name = "Rem" if str(character).casefold() == "rem" else "Ram"
+    lines: list[str] = []
+
+    for row in list(stored or [])[:5]:
+        text = _snippet(row.get("consequence"), 220)
+        if text:
+            lines.append(f"- {text}")
+
+    for text in consequences_from_relationship(character, relationship):
+        if text not in lines:
+            lines.append(f"- {text}")
+
+    if not lines:
+        return ""
+    header = (
+        f"CONSEQUÊNCIAS DURADOURAS NA RELAÇÃO COM ESTA PESSOA "
+        f"(postura que {name} mantém, não é para ser anunciada):"
+    )
+    return "\n".join([header] + lines)
+
+
+def build_threads_context(character: str, threads) -> str:
+    """Assuntos que ficaram em aberto com esta pessoa."""
+    rows = list(threads or [])
+    if not rows:
+        return ""
+    name = "Rem" if str(character).casefold() == "rem" else "Ram"
+    lines = [f"ASSUNTOS EM ANDAMENTO COM ESTA PESSOA (retome quando couber, sem forçar):"]
+    for row in rows[:4]:
+        touched = _parse_iso(row.get("last_touched_at"))
+        when = touched.strftime("%d/%m") if touched else "antes"
+        detail = _snippet(row.get("detail"), 140)
+        line = f"- {_snippet(row.get('topic'), 140)} (última vez {when})"
+        if detail:
+            line += f" — contexto: {detail}"
+        lines.append(line)
+    lines.append(
+        f"Se {name} retomar, faça isso como quem continuava a conversa. Se a pessoa mudou "
+        "de assunto, não insista."
+    )
+    return "\n".join(lines)
+
+
+def build_conversation_context(character, current_user_id, current_user_name,
+                               channel_rows, relationship=None, memories=None,
+                               threads=None, consequences=None) -> str:
+    """Junta todos os blocos em um único texto, omitindo o que estiver vazio."""
+    blocks = [
+        build_presence_context(character, channel_rows, current_user_id, current_user_name),
+        build_consequences_context(character, consequences, relationship),
+        build_emotional_context(character, memories),
+        build_threads_context(character, threads),
+    ]
+    return "\n\n".join(block for block in blocks if block)

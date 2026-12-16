@@ -35,13 +35,16 @@ class CharacterMemory:
     def now_iso() -> str:
         return datetime.now(timezone.utc).isoformat()
 
-    def save_message(self, user_id, role, content):
+    def save_message(self, user_id, role, content, channel_id=None, author_name=None):
         user_id = str(user_id)
         if role not in {"user", "assistant"}:
             raise ValueError("role precisa ser 'user' ou 'assistant'.")
-        self.client.table(self.history_table).insert({
-            "user_id": user_id, "role": role, "content": str(content),
-        }).execute()
+        row = {"user_id": user_id, "role": role, "content": str(content)}
+        if channel_id:
+            row["channel_id"] = str(channel_id)
+        if author_name:
+            row["author_name"] = str(author_name)[:100]
+        self.client.table(self.history_table).insert(row).execute()
 
         result = (
             self.client.table(self.history_table).select("id")
@@ -65,6 +68,22 @@ class CharacterMemory:
             {"role": row["role"], "content": row["content"]}
             for row in reversed(result.data or [])
         ]
+
+    def get_channel_history(self, channel_id, limit=20):
+        """Mensagens recentes do canal, de todas as pessoas.
+
+        Usado para a personagem saber quem está na conversa: quem falou,
+        quem acabou de chegar e quem estava no assunto anterior.
+        """
+        if not channel_id:
+            return []
+        result = (
+            self.client.table(self.history_table)
+            .select("user_id, role, content, author_name, created_at")
+            .eq("channel_id", str(channel_id)).order("id", desc=True)
+            .limit(max(1, min(int(limit), 40))).execute()
+        )
+        return list(reversed(result.data or []))
 
     def clear_conversation_history(self, user_id):
         self.client.table(self.history_table).delete().eq(
@@ -254,7 +273,7 @@ class CharacterMemory:
     def get_social_memory_about_user(self, user_id, limit=12):
         result = (
             self.client.table(self.social_memory_table)
-            .select("source_user_id, source_name, subject_name, claim_text, claim_type, verification_status, created_at")
+            .select("id, source_user_id, source_name, subject_name, claim_text, claim_type, verification_status, created_at")
             .eq("subject_user_id", str(user_id))
             .order("created_at", desc=True).limit(max(1, min(int(limit), 20))).execute()
         )
@@ -263,8 +282,163 @@ class CharacterMemory:
     def get_social_claims_made_by_user(self, user_id, limit=12):
         result = (
             self.client.table(self.social_memory_table)
-            .select("subject_user_id, subject_name, claim_text, claim_type, verification_status, created_at")
+            .select("id, subject_user_id, subject_name, claim_text, claim_type, verification_status, created_at")
             .eq("source_user_id", str(user_id))
             .order("created_at", desc=True).limit(max(1, min(int(limit), 20))).execute()
         )
         return result.data or []
+
+    # -----------------------------------------------------------------
+    # Memória emocional, consequências duradouras e assuntos em andamento
+    # -----------------------------------------------------------------
+    # Os métodos recebem a personagem ('rem'/'ram') porque as tabelas são
+    # compartilhadas e separadas por coluna, não por tabela.
+
+    def save_emotional_memory(self, character, user_id, user_name, kind,
+                              summary, intensity=1, channel_id=None,
+                              source_text=None):
+        character = str(character or "").casefold()
+        if character not in {"rem", "ram"}:
+            raise ValueError("Personagem precisa ser 'rem' ou 'ram'.")
+        summary = str(summary or "").strip()[:500]
+        if not summary:
+            return None
+        row = {
+            "character": character,
+            "user_id": str(user_id),
+            "user_name": str(user_name or "")[:100],
+            "channel_id": str(channel_id) if channel_id else None,
+            "kind": str(kind or "afeto")[:30],
+            "intensity": max(1, min(5, int(intensity))),
+            "summary": summary,
+            "source_text": str(source_text or "")[:700] or None,
+        }
+        result = self.client.table("emotional_memories").insert(row).select("id").execute()
+        rows = result.data or []
+        return rows[0].get("id") if rows else None
+
+    def get_emotional_memories(self, character, user_id, limit=6):
+        character = str(character or "").casefold()
+        result = (
+            self.client.table("emotional_memories")
+            .select("kind, intensity, summary, created_at")
+            .eq("character", character).eq("user_id", str(user_id))
+            .order("created_at", desc=True)
+            .limit(max(1, min(int(limit), 20))).execute()
+        )
+        return result.data or []
+
+    def add_lasting_consequence(self, character, user_id, user_name,
+                                consequence, cause=None):
+        character = str(character or "").casefold()
+        if character not in {"rem", "ram"}:
+            raise ValueError("Personagem precisa ser 'rem' ou 'ram'.")
+        consequence = str(consequence or "").strip()[:500]
+        if not consequence:
+            return None
+        existing = self.get_lasting_consequences(character, user_id, limit=20)
+        if any(
+            str(row.get("consequence") or "").casefold() == consequence.casefold()
+            for row in existing
+        ):
+            return None
+        row = {
+            "character": character,
+            "user_id": str(user_id),
+            "user_name": str(user_name or "")[:100],
+            "consequence": consequence,
+            "cause": str(cause or "")[:500] or None,
+            "active": True,
+        }
+        result = self.client.table("lasting_consequences").insert(row).select("id").execute()
+        rows = result.data or []
+        return rows[0].get("id") if rows else None
+
+    def get_lasting_consequences(self, character, user_id, limit=5):
+        character = str(character or "").casefold()
+        result = (
+            self.client.table("lasting_consequences")
+            .select("consequence, cause, created_at")
+            .eq("character", character).eq("user_id", str(user_id))
+            .eq("active", True)
+            .order("created_at", desc=True)
+            .limit(max(1, min(int(limit), 20))).execute()
+        )
+        return result.data or []
+
+    def deactivate_lasting_consequence(self, character, consequence_id):
+        self.client.table("lasting_consequences").update({
+            "active": False, "updated_at": self.now_iso(),
+        }).eq("id", consequence_id).eq("character", str(character).casefold()).execute()
+
+    def open_thread(self, character, user_id, user_name, topic,
+                    detail=None, channel_id=None):
+        character = str(character or "").casefold()
+        if character not in {"rem", "ram"}:
+            raise ValueError("Personagem precisa ser 'rem' ou 'ram'.")
+        topic = str(topic or "").strip()[:200]
+        if not topic:
+            return None
+        for row in self.get_open_threads(character, user_id, limit=10):
+            if str(row.get("topic") or "").casefold() == topic.casefold():
+                self.client.table("open_threads").update({
+                    "detail": str(detail or "")[:700] or row.get("detail"),
+                    "last_touched_at": self.now_iso(),
+                    "updated_at": self.now_iso(),
+                }).eq("id", row.get("id")).execute()
+                return row.get("id")
+        row = {
+            "character": character,
+            "user_id": str(user_id),
+            "user_name": str(user_name or "")[:100],
+            "channel_id": str(channel_id) if channel_id else None,
+            "topic": topic,
+            "detail": str(detail or "")[:700] or None,
+            "status": "aberto",
+            "last_touched_at": self.now_iso(),
+        }
+        result = self.client.table("open_threads").insert(row).select("id").execute()
+        rows = result.data or []
+        return rows[0].get("id") if rows else None
+
+    def get_open_threads(self, character, user_id, limit=5, status="aberto"):
+        character = str(character or "").casefold()
+        query = (
+            self.client.table("open_threads")
+            .select("id, topic, detail, status, last_touched_at")
+            .eq("character", character).eq("user_id", str(user_id))
+        )
+        if status:
+            query = query.eq("status", status)
+        result = query.order("last_touched_at", desc=True).limit(
+            max(1, min(int(limit), 20))
+        ).execute()
+        return result.data or []
+
+    def touch_open_thread(self, thread_id, status="aberto"):
+        self.client.table("open_threads").update({
+            "status": str(status)[:20],
+            "last_touched_at": self.now_iso(),
+            "updated_at": self.now_iso(),
+        }).eq("id", thread_id).execute()
+
+    def get_recent_social_claims(self, limit=10):
+        """Relatos mais recentes do canal, para a administração conferir o id."""
+        result = (
+            self.client.table(self.social_memory_table)
+            .select("id, subject_user_id, subject_name, source_name, claim_text, "
+                    "claim_type, verification_status, created_at")
+            .order("created_at", desc=True).limit(max(1, min(int(limit), 30))).execute()
+        )
+        return result.data or []
+
+    def verify_social_claim(self, claim_id, status, verified_by):
+        """Marca um relato social como confirmado ou desmentido."""
+        status = str(status or "").casefold()
+        if status not in {"confirmado", "desmentido", "nao_verificado"}:
+            raise ValueError("status precisa ser 'confirmado', 'desmentido' ou 'nao_verificado'.")
+        self.client.table(self.social_memory_table).update({
+            "verification_status": status,
+            "verified_by": str(verified_by or "")[:100] or None,
+            "verified_at": self.now_iso(),
+        }).eq("id", claim_id).execute()

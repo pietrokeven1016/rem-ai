@@ -44,6 +44,17 @@ set_ram_ping_opt_out = _delegate("set_ping_opt_out")
 save_social_claim = _delegate("save_social_claim")
 get_social_memory_about_user = _delegate("get_social_memory_about_user")
 get_social_claims_made_by_user = _delegate("get_social_claims_made_by_user")
+get_channel_history = _delegate("get_channel_history")
+save_emotional_memory = _delegate("save_emotional_memory")
+get_emotional_memories = _delegate("get_emotional_memories")
+add_lasting_consequence = _delegate("add_lasting_consequence")
+get_lasting_consequences = _delegate("get_lasting_consequences")
+deactivate_lasting_consequence = _delegate("deactivate_lasting_consequence")
+open_thread = _delegate("open_thread")
+get_open_threads = _delegate("get_open_threads")
+touch_open_thread = _delegate("touch_open_thread")
+verify_social_claim = _delegate("verify_social_claim")
+get_recent_social_claims = _delegate("get_recent_social_claims")
 
 
 def _now_iso():

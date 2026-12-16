@@ -36,10 +36,17 @@ from relationship_engine import (
 from stickers import StickerManager
 import presence_mood
 import promises
+import conversation_context
 import social_memory
 import diary
 from social_memory import capture_mentioned_social_claims
-from commands import is_admin_user, handle_admin_relations_command, handle_admin_memory_panel, handle_my_promises_command
+from commands import (
+    is_admin_user,
+    handle_admin_relations_command,
+    handle_admin_memory_panel,
+    handle_my_promises_command,
+    handle_verify_social_command,
+)
 from bot_rem import handle_rem_message
 from bot_ram import handle_ram_message
 from routing import is_calling_ram_by_name
@@ -379,6 +386,87 @@ def update_relationship_from_message(user_id, content, assume_directed=False):
     )
 
 
+def record_conversation_signals(character, memory_module, user_id, user_name,
+                               content, channel_id=None):
+    """Registra o que a personagem deve carregar: marca emocional e assunto aberto.
+
+    Tudo local, sem chamada de IA. É conservador de propósito: só grava
+    quando o sinal é claro (ver conversation_context.detect_*).
+    """
+    key = str(character or "").casefold()
+    if key not in {"rem", "ram"}:
+        return {"emotion": None, "thread": None}
+
+    result = {"emotion": None, "thread": None}
+
+    signal = conversation_context.detect_emotional_signal(content)
+    if signal:
+        try:
+            memory_module.save_emotional_memory(
+                key, user_id, user_name, signal["kind"], signal["summary"],
+                intensity=signal["intensity"], channel_id=channel_id,
+                source_text=content,
+            )
+            result["emotion"] = signal["kind"]
+            print(f"[EMOÇÃO] {key.title()}: marca '{signal['kind']}' registrada.")
+        except Exception as error:
+            print(f"[EMOÇÃO] Falha ao registrar marca de {key}: {type(error).__name__}: {str(error)[:160]}")
+
+    opener = conversation_context.detect_thread_opener(content)
+    if opener:
+        try:
+            memory_module.open_thread(
+                key, user_id, user_name, opener, detail=content[:300],
+                channel_id=channel_id,
+            )
+            result["thread"] = opener
+            print(f"[ASSUNTO] {key.title()}: assunto em andamento registrado.")
+        except Exception as error:
+            print(f"[ASSUNTO] Falha ao abrir assunto de {key}: {type(error).__name__}: {str(error)[:160]}")
+
+    try:
+        social_memory.auto_confirm_own_claims(key, memory_module, user_id, content)
+    except Exception as error:
+        print(f"[SOCIAL] Falha na confirmação automática: {type(error).__name__}: {str(error)[:160]}")
+
+    return result
+
+
+def build_convivial_context(character, memory_module, user_id, user_name,
+                            channel_id, relationship=None):
+    """Contexto de convivência: quem está na conversa, emoções, consequências e assuntos."""
+    try:
+        channel_rows = memory_module.get_channel_history(channel_id, limit=20)
+    except Exception as error:
+        print(f"[CONVIVÊNCIA] Falha ao ler o canal: {type(error).__name__}: {str(error)[:160]}")
+        channel_rows = []
+    try:
+        memories = memory_module.get_emotional_memories(character, user_id, limit=5)
+    except Exception as error:
+        print(f"[CONVIVÊNCIA] Falha ao ler marcas emocionais: {type(error).__name__}")
+        memories = []
+    try:
+        threads = memory_module.get_open_threads(character, user_id, limit=4)
+    except Exception as error:
+        print(f"[CONVIVÊNCIA] Falha ao ler assuntos em andamento: {type(error).__name__}")
+        threads = []
+    try:
+        consequences = memory_module.get_lasting_consequences(character, user_id, limit=5)
+    except Exception as error:
+        print(f"[CONVIVÊNCIA] Falha ao ler consequências: {type(error).__name__}")
+        consequences = []
+    if relationship is None:
+        try:
+            relationship = memory_module.get_relationship(user_id)
+        except Exception:
+            relationship = None
+    return conversation_context.build_conversation_context(
+        character, user_id, user_name, channel_rows,
+        relationship=relationship, memories=memories, threads=threads,
+        consequences=consequences,
+    )
+
+
 def describe_relationship(relationship):
     """Compatibilidade com os pontos existentes que geram respostas da Rem."""
     return describe_relationship_profile("rem", relationship)
@@ -642,7 +730,7 @@ def _admin_memory_prompt_section(character, user_id):
     )
 
 
-def generate_response(user_id, person_name=None, social_targets=None):
+def generate_response(user_id, person_name=None, social_targets=None, channel_id=None):
     user_memory = memory.get_user_memory(user_id)
     relationship = memory.get_relationship(user_id)
     history = memory.get_history(user_id)
@@ -705,6 +793,11 @@ A figurinha pensativa deve ser usada somente em reflexão, dúvida ou ponderaç�
     social_context = social_memory.build_social_context("rem", social_targets, memory)
     if social_context:
         system_prompt += "\n\n" + social_context
+
+    convivial = build_convivial_context("rem", memory, user_id, person_name,
+                                        channel_id, relationship)
+    if convivial:
+        system_prompt += "\n\n" + convivial
 
     promise_ids = []
     try:
@@ -1505,7 +1598,7 @@ def update_ram_relationship_from_message(user_id, content, assume_directed=True)
     )
 
 
-def generate_ram_response(user_id, person_name=None, social_targets=None):
+def generate_ram_response(user_id, person_name=None, social_targets=None, channel_id=None):
     """Gera resposta de Ram; retorna texto, sticker, recado lido e promessas para marcar."""
     rel = memory_ram.get_relationship(user_id)
     user_memory = memory_ram.get_user_memory(user_id)
@@ -1541,6 +1634,13 @@ def generate_ram_response(user_id, person_name=None, social_targets=None):
         system_prompt += "\n\nEPISÓDIOS VERIFICADOS DISPONÍVEIS:\n" + "\n".join(
             f"- {str(item.get('memory_value') or '')[:500]}" for item in verified_episodes
         ) + "\nUse somente estes episódios quando a pergunta pedir uma lembrança concreta."
+    ram_social = social_memory.build_social_context("ram", social_targets, memory_ram)
+    if ram_social:
+        system_prompt += "\n\n" + ram_social
+    ram_convivial = build_convivial_context("ram", memory_ram, user_id, person_name,
+                                            channel_id, rel)
+    if ram_convivial:
+        system_prompt += "\n\n" + ram_convivial
     system_prompt += "\n\n" + build_turn_voice_guidance("ram", latest_message)
     system_prompt += """
 

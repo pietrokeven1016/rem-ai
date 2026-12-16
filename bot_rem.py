@@ -72,6 +72,8 @@ async def handle_rem_message(message, ctx):
             return
         if await ctx["handle_my_promises_command"](message, "rem", ctx["promises"]):
             return
+        if await ctx["handle_verify_social_command"](message, ctx["memory"]):
+            return
         if await ctx["handle_memory_command"](message, user_id):
             return
 
@@ -94,7 +96,9 @@ async def handle_rem_message(message, ctx):
         try:
             print("[ROTEAMENTO] Mensagem destinada à Rem.")
             stage = "Supabase/memória: salvar mensagem e relacionamento"
-            await asyncio.to_thread(ctx["memory"].save_message, user_id, "user", message.content)
+            channel_id = str(message.channel.id)
+            await asyncio.to_thread(ctx["memory"].save_message, user_id, "user", message.content,
+                                    channel_id, message.author.display_name)
             await asyncio.to_thread(ctx["memory"].register_interaction, user_id, message.author.display_name)
             await asyncio.to_thread(ctx["update_relationship_from_message"], user_id, message.content,
                                     bool(ctx["bot"].user and ctx["bot"].user in message.mentions))
@@ -106,6 +110,9 @@ async def handle_rem_message(message, ctx):
             await asyncio.to_thread(ctx["capture_mentioned_social_claims"], "rem", user_id,
                                     message.author.display_name, message.content,
                                     message.mentions, ctx["memory"])
+            await asyncio.to_thread(ctx["record_conversation_signals"], "rem", ctx["memory"],
+                                    user_id, message.author.display_name, message.content,
+                                    channel_id)
             ctx["record_daily_observation"]("rem", message)
 
             sister_note = await asyncio.to_thread(
@@ -123,7 +130,8 @@ async def handle_rem_message(message, ctx):
             async with message.channel.typing():
                 print("[IA] Rem: enviando contexto aos provedores.")
                 answer, use_sticker, promise_ids, note_from_ram = await asyncio.to_thread(
-                    ctx["generate_response"], user_id, message.author.display_name, social_targets
+                    ctx["generate_response"], user_id, message.author.display_name, social_targets,
+                    channel_id
                 )
             print(f"[TEMPO] Rem: geração/contexto={time.monotonic() - generation_started:.2f}s.")
 
@@ -142,7 +150,8 @@ async def handle_rem_message(message, ctx):
             print(f"[TEMPO] Rem: tempo até resposta enviada={time.monotonic() - request_started:.2f}s.")
             stage = "pós-resposta: sticker e persistência do histórico"
             await ctx["send_character_sticker"](message, "rem", use_sticker)
-            await asyncio.to_thread(ctx["memory"].save_message, user_id, "assistant", answer)
+            await asyncio.to_thread(ctx["memory"].save_message, user_id, "assistant", answer,
+                                    channel_id)
             if note_from_ram:
                 await asyncio.to_thread(ctx["mark_message_received_by_rem"], note_from_ram)
             if promise_ids:
