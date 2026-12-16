@@ -1987,13 +1987,15 @@ def update_ram_relationship_from_message(user_id, content, assume_directed=True)
 
 
 def generate_echidna_response(user_id, person_name=None, social_targets=None,
-                              channel_id=None, previous_relationship=None):
+                              channel_id=None, previous_relationship=None,
+                              image_note=""):
     """Gera resposta da Echidna; retorna texto, sticker e promessas para marcar."""
     from character_voice import (
         echidna_knowledge_context, echidna_post_arc6_guard,
         echidna_search_prompt, build_turn_voice_guidance,
     )
     import lore_search
+    import echidna_lore
 
     relationship = memory_echidna.get_relationship(user_id)
     user_memory = memory_echidna.get_user_memory(user_id)
@@ -2074,6 +2076,76 @@ Retorne exclusivamente JSON válido com "message" (fala natural de Echidna) e
     except Exception as error:
         print("[MEMÓRIA] Echidna: falha ao carregar lembranças do admin:",
               type(error).__name__)
+
+    # --- Castelo dos Sonhos: a atmosfera muda com a hora e com o silêncio ---
+    try:
+        period = echidna_lore.castle_period()
+        system_prompt += "\n\n" + echidna_lore.castle_context(period)
+    except Exception as error:
+        print("[CASTELO] Echidna: falha ao montar atmosfera:", type(error).__name__)
+
+    # --- O que ela já concluiu sobre a pessoa (não é memória afetiva) ---
+    try:
+        rows = memory_echidna.get_observations(user_id, limit=6)
+        bloco = echidna_lore.observations_context(rows)
+        if bloco:
+            system_prompt += "\n\n" + bloco
+    except Exception as error:
+        print("[OBSERVAÇÃO] Echidna: falha ao carregar conclusões:", type(error).__name__)
+
+    # --- O chá: ritual com estado ---
+    try:
+        tea = memory_echidna.get_tea(user_id)
+        bloco = echidna_lore.tea_context(
+            int(tea.get("accepted_count") or 0),
+            int(tea.get("refused_count") or 0),
+            str(tea.get("last_choice") or ""),
+        )
+        if bloco:
+            system_prompt += "\n\nCHÁ\n" + bloco
+    except Exception as error:
+        print("[CHÁ] Echidna: falha ao carregar estado:", type(error).__name__)
+
+    # --- Mentira por omissão ---
+    try:
+        omission = memory_echidna.get_pending_omission(user_id)
+        if omission:
+            topic = str(omission.get("topic") or "")
+            if echidna_lore.omission_hinted(latest_message, topic):
+                reveal = echidna_lore.omission_reveal(topic)
+                if reveal:
+                    system_prompt += (
+                        "\n\nREVELAÇÃO — ele insistiu na direção certa\n"
+                        "Reconheça que ele notou, e só então diga o resto:\n"
+                        + reveal
+                    )
+                    memory_echidna.mark_omission_revealed(omission.get("id"))
+            else:
+                bloco = echidna_lore.omission_context(topic)
+                if bloco:
+                    system_prompt += "\n\n" + bloco
+    except Exception as error:
+        print("[OMISSÃO] Echidna: falha ao carregar omissão:", type(error).__name__)
+
+    # --- Experimento em aberto: a resposta agora é a resposta dele ---
+    try:
+        pending = memory_echidna.get_open_experiment(user_id)
+        if pending and latest_message and len(latest_message.strip()) > 2:
+            memory_echidna.answer_experiment(pending.get("id"), latest_message)
+            print("[EXPERIMENTO] Echidna: resposta registrada.")
+    except Exception as error:
+        print("[EXPERIMENTO] Echidna: falha ao registrar resposta:", type(error).__name__)
+
+    if image_note:
+        system_prompt += (
+            "\n\nIMAGEM ENVIADA POR ELE\n"
+            "Você está vendo uma imagem. Ela não está no seu mundo: é algo que "
+            "ele mostrou. Comente o que está nela com a sua curiosidade de "
+            "sempre — o que te chamou a atenção, o que não faz sentido para você, "
+            "o que você gostaria de entender. Uma ou duas frases, sem descrever "
+            "tudo como um catálogo.\n\n"
+            + image_note[:1200]
+        )
 
     social_context = social_memory.build_social_context("echidna", social_targets, memory_echidna)
     if social_context:

@@ -8,6 +8,8 @@ import asyncio
 import time
 import discord
 
+import echidna_lore
+
 
 async def _send_character_reply(message, content):
     allowed = discord.AllowedMentions(
@@ -35,14 +37,120 @@ def _mentions_other_member(message, ctx) -> bool:
     return False
 
 
+def _is_talking_about_someone(message, ctx) -> bool:
+    """True quando o autor fala SOBRE outra pessoa, não com ela.
+
+    "o João disse que você é assustadora" menciona o João, mas a conversa é
+    com a Echidna. A diferença está em onde está o verbo: se o nome vem no
+    meio e a frase se dirige a ela, ela responde.
+    """
+    conteudo = str(message.content or "").casefold()
+    if not conteudo:
+        return False
+    # Segunda pessoa dirigida a ela: "você", "tu", "te", "sua", "seu".
+    dirigido = any(p in conteudo for p in ("você", "voce", "tu ", " te ", "sua ", "seu "))
+    return dirigido
+
+
 def _is_addressed(message, ctx):
     """O canal é dela: responde a qualquer mensagem, menos as dirigidas a outra pessoa."""
-    if _mentions_other_member(message, ctx):
+    if _mentions_other_member(message, ctx) and not _is_talking_about_someone(message, ctx):
         return False, "menciona outro membro"
     mentioned = bool(ctx["echidna_bot"].user and ctx["echidna_bot"].user in message.mentions)
     if mentioned:
         return True, "menção direta"
     return True, "mensagem no canal dela"
+
+
+def _after_reply(ctx, user_id, message, answer):
+    """O que fica registrado depois de cada resposta.
+
+    Tudo em try/except separado: uma falha aqui não pode derrubar a conversa,
+    porque a resposta já foi enviada.
+    """
+    conteudo = str(message.content or "")
+
+    # O que ela concluiu sobre a pessoa.
+    try:
+        for texto, categoria, assunto in echidna_lore.observations_from_message(conteudo):
+            ctx["memory_echidna"].save_observation(
+                user_id, texto, subject=assunto, category=categoria
+            )
+    except Exception as error:
+        print("[OBSERVAÇÃO] Echidna: falha ao registrar:", type(error).__name__)
+
+    # O chá: ela ofereceu? a pessoa aceitou ou recusou?
+    try:
+        baixo = conteudo.casefold()
+        aceitou = any(p in baixo for p in (
+            "aceito", "quero chá", "quero cha", "sim, por favor", "pode ser",
+            "aceito o chá", "aceito o cha", "claro",
+        ))
+        recusou = any(p in baixo for p in (
+            "não quero", "nao quero", "recuso", "dispenso", "passo",
+            "não, obrigado", "nao, obrigado", "não obrigado", "nao obrigado",
+        ))
+        if aceitou or recusou:
+            ctx["memory_echidna"].register_tea_choice(user_id, aceitou)
+    except Exception as error:
+        print("[CHÁ] Echidna: falha ao registrar escolha:", type(error).__name__)
+
+    # Omissão: se a resposta saiu curta sobre um tema sensível, guarda o que
+    # ficou de fora para ela poder admitir depois.
+    try:
+        tema = echidna_lore.pick_omission(conteudo)
+        if tema and ctx["memory_echidna"].get_pending_omission(user_id) is None:
+            escondido = echidna_lore.OMISSION_TOPICS[tema][1]
+            ctx["memory_echidna"].save_omission(user_id, tema, escondido)
+    except Exception as error:
+        print("[OMISSÃO] Echidna: falha ao registrar:", type(error).__name__)
+
+    # Experimento: de vez em quando ela faz uma pergunta e espera a resposta.
+    try:
+        if (ctx["memory_echidna"].count_open_experiments(user_id) == 0
+                and len(conteudo) > 15
+                and "?" not in conteudo
+                and ctx["echidna_message_counts"].get(user_id, 0) % 7 == 6):
+            tema = echidna_lore.pick_test()
+            ctx["memory_echidna"].create_experiment(
+                user_id, echidna_lore.test_question(tema), echidna_lore.test_theme(tema)
+            )
+            print("[EXPERIMENTO] Echidna: pergunta registrada.")
+    except Exception as error:
+        print("[EXPERIMENTO] Echidna: falha ao criar:", type(error).__name__)
+
+
+def _describe_image(message) -> str:
+    """Anota o que veio anexado, para ela comentar.
+
+    Não é OCR nem visão de verdade: é o que o Discord informa sobre o anexo
+    (nome, tipo, tamanho) mais o texto alternativo, quando existe. Já é
+    suficiente para ela reagir a um print ou a um fanart sem inventar o que
+    não viu.
+    """
+    anexos = list(getattr(message, "attachments", None) or [])
+    if not anexos:
+        return ""
+    linhas = []
+    for anexo in anexos[:3]:
+        nome = str(getattr(anexo, "filename", "arquivo"))
+        tipo = str(getattr(anexo, "content_type", "") or "")
+        tamanho = int(getattr(anexo, "size", 0) or 0)
+        alt = str(getattr(anexo, "description", "") or "").strip()
+        eh_imagem = tipo.startswith("image/") or nome.lower().endswith(
+            (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
+        )
+        if not eh_imagem:
+            linhas.append(f"- arquivo enviado: {nome} ({tipo or 'tipo desconhecido'})")
+            continue
+        kb = max(1, tamanho // 1024)
+        linha = f"- imagem: {nome} ({kb} KB)"
+        if alt:
+            linha += f" — descrição dada por quem enviou: {alt}"
+        linhas.append(linha)
+    if not linhas:
+        return ""
+    return "\n".join(linhas)
 
 
 async def handle_echidna_message(message, ctx):
@@ -62,7 +170,8 @@ async def handle_echidna_message(message, ctx):
             f"ou mude a variável para {message.channel.name!r}."
         )
         return
-    if not message.content.strip():
+    image_note = _describe_image(message)
+    if not message.content.strip() and not image_note:
         print(
             "[MENSAGEM IGNORADA] Echidna: conteúdo vazio. "
             "Se a mensagem continha texto, verifique Message Content Intent "
@@ -157,6 +266,7 @@ async def handle_echidna_message(message, ctx):
                 answer, use_sticker, promise_ids = await asyncio.to_thread(
                     ctx["generate_echidna_response"], user_id, message.author.display_name,
                     social_targets, channel_id, previous_relationship,
+                    image_note=image_note,
                 )
             print(f"[TEMPO] Echidna: geração/contexto={time.monotonic() - generation_started:.2f}s.")
 
@@ -173,6 +283,8 @@ async def handle_echidna_message(message, ctx):
             )
             if promise_ids:
                 await asyncio.to_thread(ctx["promises"].mark_promises_reminded, promise_ids)
+
+            _after_reply(ctx, user_id, message, answer)
 
             ctx["echidna_message_counts"][user_id] = (
                 ctx["echidna_message_counts"].get(user_id, 0) + 1

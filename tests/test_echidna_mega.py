@@ -1,0 +1,298 @@
+"""Echidna: bruxas, castelo, chá, omissão, experimento, observações e imagem."""
+import datetime
+
+import echidna_lore as el
+
+
+# ---------------------------------------------------------------------------
+# As outras bruxas
+# ---------------------------------------------------------------------------
+
+def test_every_witch_has_its_own_voice():
+    """Se todas falassem igual, o /conselho não valeria nada."""
+    for witch in el.WITCH_ORDER:
+        data = el.WITCHES[witch]
+        assert data["name"] and data["title"] and data["voice"]
+        assert data["takes"], witch
+        assert data["generic"], witch
+
+
+def test_the_six_witches_are_all_there():
+    assert set(el.WITCH_ORDER) == {
+        "satella", "minerva", "daphne", "typhon", "carmilla", "sekhmet"
+    }
+
+
+def test_witch_answers_by_topic():
+    for witch in el.WITCH_ORDER:
+        for topic in ("amor", "medo", "morte", "poder"):
+            assert el.witch_take(witch, topic), (witch, topic)
+
+
+def test_daphne_speaks_in_the_third_person():
+    """Marca registrada da personagem — se ela falar 'eu', não é Daphne."""
+    texto = el.witch_take("daphne", "amor")
+    assert "Daphne" in texto
+    assert " eu " not in texto.casefold()
+
+
+def test_typhon_calls_echidna_dona():
+    assert "Dona" in el.witch_take("typhon", "geral")
+
+
+def test_minerva_is_loud():
+    """Ela grita em pelo menos uma resposta — é o tempero da personagem."""
+    textos = [el.witch_take("minerva", t) for t in ("amor", "medo", "morte", "poder")]
+    assert any("!" in t for t in textos)
+
+
+def test_council_has_all_witches_and_her_verdict():
+    texto = el.council("Devo contar?", topic="amor")
+    for witch in el.WITCH_ORDER:
+        assert el.WITCHES[witch]["name"] in texto
+    assert "Echidna" in texto
+    assert "Sobre:" in texto
+
+
+def test_council_picks_a_topic_when_none_is_given():
+    texto = el.council("qualquer coisa")
+    assert texto
+    assert "Echidna" in texto
+
+
+def test_council_works_without_a_question():
+    texto = el.council("", topic="poder")
+    assert "Sobre:" not in texto
+    assert "Echidna" in texto
+
+
+def test_unknown_witch_returns_nothing():
+    assert el.witch_take("nao_existe", "amor") == ""
+
+
+# ---------------------------------------------------------------------------
+# Castelo dos Sonhos
+# ---------------------------------------------------------------------------
+
+def test_castle_period_by_the_clock():
+    assert el.castle_period(datetime.datetime(2026, 1, 1, 9)) == "manha"
+    assert el.castle_period(datetime.datetime(2026, 1, 1, 15)) == "tarde"
+    assert el.castle_period(datetime.datetime(2026, 1, 1, 21)) == "noite"
+    assert el.castle_period(datetime.datetime(2026, 1, 1, 3)) == "madrugada"
+
+
+def test_castle_context_changes_with_the_period():
+    manha = el.castle_context("manha")
+    noite = el.castle_context("noite")
+    assert manha != noite
+    assert "Castelo" in manha
+
+
+def test_castle_comments_after_a_long_silence():
+    texto = el.castle_context("noite", quiet_hours=30)
+    assert "30 horas" in texto
+    assert el.castle_context("noite", quiet_hours=1) != texto
+
+
+# ---------------------------------------------------------------------------
+# O chá
+# ---------------------------------------------------------------------------
+
+def test_tea_offer_and_reply():
+    assert el.tea_offer(chooser=lambda x: x[0]) in el.TEA_OFFER_LINES
+    assert el.tea_reply(True, chooser=lambda x: x[0]) in el.TEA_ACCEPT_LINES
+    assert el.tea_reply(False, chooser=lambda x: x[0]) in el.TEA_REFUSE_LINES
+
+
+def test_tea_state_changes_the_prompt():
+    assert el.tea_context(0, 0, "") == ""
+    assert "aceitou" in el.tea_context(3, 0, "accepted").casefold()
+    assert "recusa" in el.tea_context(0, 3, "refused").casefold()
+
+
+# ---------------------------------------------------------------------------
+# Mentira por omissão
+# ---------------------------------------------------------------------------
+
+def test_omission_hides_the_second_half():
+    bloco = el.omission_context("beatrice").casefold()
+    assert "responda pela metade" in bloco
+    assert "não diga o resto" in bloco
+
+
+def test_omission_is_hinted_by_the_right_words():
+    assert el.omission_hinted("então você deixou a beatrice esperando", "beatrice")
+    assert not el.omission_hinted("bom dia, tudo bem", "beatrice")
+
+
+def test_omission_reveal_admits_the_gap():
+    texto = el.omission_reveal("beatrice")
+    assert "Você notou" in texto
+    assert "esperar" in texto.casefold()
+
+
+def test_unknown_omission_topic_is_safe():
+    assert el.omission_context("nao_existe") == ""
+    assert el.omission_reveal("nao_existe") == ""
+
+
+def test_pick_omission_respects_the_chance():
+    assert el.pick_omission("x", chance=0.0) == ""
+    assert el.pick_omission("x", chance=1.0) in el.OMISSION_TOPICS
+
+
+# ---------------------------------------------------------------------------
+# Observações: conclusões, não memórias
+# ---------------------------------------------------------------------------
+
+def test_signal_generates_an_observation():
+    achados = el.observations_from_message("desculpa incomodar")
+    assert achados
+    assert "desculpa" in achados[0][0].casefold()
+
+
+def test_lore_question_generates_an_interest_observation():
+    achados = el.observations_from_message("quem é a beatrice?")
+    categorias = [c for _t, c, _s in achados]
+    assert "interesse" in categorias
+
+
+def test_neutral_message_generates_nothing():
+    assert el.observations_from_message("oi tudo bem") == []
+
+
+def test_observations_context_is_about_conclusions():
+    bloco = el.observations_context([
+        {"observation": "Pede desculpa antes de ser acusado.",
+         "confidence": 70, "times_seen": 1},
+        {"observation": "Não gosta de chá.", "confidence": 55, "times_seen": 3},
+    ])
+    assert "concluiu" in bloco.casefold()
+    assert "confirmado 3x" in bloco
+    assert "certeza alta" in bloco
+
+
+def test_no_observations_means_no_block():
+    assert el.observations_context([]) == ""
+
+
+# ---------------------------------------------------------------------------
+# Experimentos
+# ---------------------------------------------------------------------------
+
+def test_every_test_has_question_and_theme():
+    for key in el.TEST_THEMES:
+        assert el.test_question(key)
+        assert el.test_theme(key)
+
+
+def test_test_context_asks_without_saying_it_is_a_test():
+    bloco = el.test_context("morte").casefold()
+    assert "não diga que é um teste" in bloco
+    assert "morre amanhã" in bloco
+
+
+def test_pick_test_avoids_repeats():
+    assert el.pick_test(exclude=tuple(el.TEST_THEMES) ) in el.TEST_THEMES
+
+
+def test_experiment_report_lists_answers():
+    texto = el.experiment_report([
+        {"question": "O que faria hoje?", "answer": "Nada diferente."},
+    ])
+    assert "Respostas coletadas" in texto
+    assert "Nada diferente" in texto
+
+
+def test_experiment_report_is_honest_when_empty():
+    assert "Ainda não coletei nada" in el.experiment_report([])
+
+
+# ---------------------------------------------------------------------------
+# Carta
+# ---------------------------------------------------------------------------
+
+def test_letter_ends_with_just_an_initial():
+    texto = el.letter_body("Pietro", "a saudade")
+    assert texto.rstrip().endswith("E.")
+    assert "Pietro" not in texto
+
+
+def test_letter_uses_an_observation_when_there_is_one():
+    texto = el.letter_body("Pietro", "", ["ele fala de si na terceira pessoa."])
+    assert "reparei em uma coisa sobre você" in texto
+
+
+def test_letter_without_topic_still_works():
+    assert el.letter_body("Pietro") .rstrip().endswith("E.")
+
+
+# ---------------------------------------------------------------------------
+# Imagem
+# ---------------------------------------------------------------------------
+
+def test_image_attachment_is_described():
+    import bot_echidna as be
+
+    class Anexo:
+        filename = "fanart.png"
+        content_type = "image/png"
+        size = 204_800
+        description = "um desenho dela com chá"
+
+    class Msg:
+        attachments = [Anexo()]
+
+    nota = be._describe_image(Msg())
+    assert "fanart.png" in nota
+    assert "200 KB" in nota
+    assert "um desenho dela com chá" in nota
+
+
+def test_non_image_attachment_is_noted_as_file():
+    import bot_echidna as be
+
+    class Anexo:
+        filename = "doc.pdf"
+        content_type = "application/pdf"
+        size = 1024
+        description = ""
+
+    class Msg:
+        attachments = [Anexo()]
+
+    nota = be._describe_image(Msg())
+    assert "arquivo enviado" in nota
+    assert "imagem" not in nota
+
+
+def test_no_attachment_means_no_note():
+    import bot_echidna as be
+
+    class Msg:
+        attachments = []
+
+    assert be._describe_image(Msg()) == ""
+
+
+# ---------------------------------------------------------------------------
+# Falar SOBRE alguém
+# ---------------------------------------------------------------------------
+
+def test_talking_about_someone_is_not_talking_with_them():
+    """'o João disse que você é assustadora' é conversa com ela."""
+    import bot_echidna as be
+
+    class Msg:
+        content = "o João disse que você é assustadora"
+
+    assert be._is_talking_about_someone(Msg(), {}) is True
+
+
+def test_plain_greeting_to_another_person_is_not():
+    import bot_echidna as be
+
+    class Msg:
+        content = "e aí Joao, tudo certo"
+
+    assert be._is_talking_about_someone(Msg(), {}) is False

@@ -177,3 +177,253 @@ def delete_admin_user_memory(user_id, memory_key):
         "created_by", "admin_verified"
     ).execute()
     return True
+
+
+# ---------------------------------------------------------------------------
+# O que ela DESCOBRIU (não é memória afetiva: é conclusão)
+# ---------------------------------------------------------------------------
+
+def save_observation(user_id, observation, subject="", category="geral",
+                     confidence=50, source="conversa"):
+    """Guarda uma conclusão dela sobre alguém.
+
+    Se já existe uma observação parecida, reforça em vez de duplicar: a
+    Echidna não repete anotação, ela ajusta a confiança.
+    """
+    user_id = str(user_id or "").strip()
+    text = str(observation or "").strip()
+    if not user_id or not text:
+        return None
+    text = text[:600]
+    existing = (
+        supabase.table("echidna_observations")
+        .select("id, times_seen, confidence")
+        .eq("user_id", user_id)
+        .eq("category", str(category or "geral")[:40])
+        .ilike("observation", text[:60] + "%")
+        .limit(1)
+        .execute()
+    )
+    now = _now_iso()
+    rows = existing.data or []
+    if rows:
+        row = rows[0]
+        seen = int(row.get("times_seen") or 1) + 1
+        confidence = min(95, int(row.get("confidence") or 50) + 5)
+        supabase.table("echidna_observations").update({
+            "times_seen": seen,
+            "confidence": confidence,
+            "updated_at": now,
+        }).eq("id", row["id"]).execute()
+        return {"id": row["id"], "times_seen": seen, "confidence": confidence}
+    result = supabase.table("echidna_observations").insert({
+        "user_id": user_id,
+        "subject": str(subject or "")[:80],
+        "observation": text,
+        "category": str(category or "geral")[:40],
+        "confidence": max(0, min(100, int(confidence))),
+        "source": str(source or "conversa")[:40],
+        "updated_at": now,
+    }).execute()
+    return (result.data or [None])[0]
+
+
+def get_observations(user_id, limit=8):
+    """As conclusões mais recentes sobre alguém."""
+    result = (
+        supabase.table("echidna_observations")
+        .select("observation, category, confidence, times_seen, updated_at")
+        .eq("user_id", str(user_id))
+        .order("updated_at", desc=True)
+        .limit(max(1, min(int(limit), 25)))
+        .execute()
+    )
+    return result.data or []
+
+
+def count_observations(user_id):
+    result = (
+        supabase.table("echidna_observations")
+        .select("id", count="exact")
+        .eq("user_id", str(user_id))
+        .execute()
+    )
+    return int(getattr(result, "count", 0) or 0)
+
+
+# ---------------------------------------------------------------------------
+# Experimentos: as perguntas que ela faz para ver a reação
+# ---------------------------------------------------------------------------
+
+def create_experiment(user_id, question, theme="geral"):
+    user_id = str(user_id or "").strip()
+    text = str(question or "").strip()
+    if not user_id or not text:
+        return None
+    result = supabase.table("echidna_experiments").insert({
+        "user_id": user_id,
+        "question": text[:400],
+        "theme": str(theme or "geral")[:40],
+    }).execute()
+    return (result.data or [None])[0]
+
+
+def get_open_experiment(user_id):
+    """O experimento aguardando resposta, se houver."""
+    result = (
+        supabase.table("echidna_experiments")
+        .select("id, question, theme, created_at")
+        .eq("user_id", str(user_id))
+        .is_("answered_at", "null")
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    return rows[0] if rows else None
+
+
+def answer_experiment(experiment_id, answer):
+    result = (
+        supabase.table("echidna_experiments")
+        .update({"answer": str(answer or "")[:900], "answered_at": _now_iso()})
+        .eq("id", experiment_id)
+        .execute()
+    )
+    return (result.data or [None])[0]
+
+
+def get_answered_experiments(user_id, limit=8):
+    result = (
+        supabase.table("echidna_experiments")
+        .select("question, answer, theme, answered_at")
+        .eq("user_id", str(user_id))
+        .not_.is_("answered_at", "null")
+        .order("answered_at", desc=True)
+        .limit(max(1, min(int(limit), 25)))
+        .execute()
+    )
+    return result.data or []
+
+
+def count_open_experiments(user_id):
+    result = (
+        supabase.table("echidna_experiments")
+        .select("id", count="exact")
+        .eq("user_id", str(user_id))
+        .is_("answered_at", "null")
+        .execute()
+    )
+    return int(getattr(result, "count", 0) or 0)
+
+
+# ---------------------------------------------------------------------------
+# O chá
+# ---------------------------------------------------------------------------
+
+def get_tea(user_id):
+    result = (
+        supabase.table("echidna_tea")
+        .select("offered_count, accepted_count, refused_count, last_choice, preference")
+        .eq("user_id", str(user_id))
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    return rows[0] if rows else {
+        "offered_count": 0, "accepted_count": 0, "refused_count": 0,
+        "last_choice": "", "preference": "",
+    }
+
+
+def register_tea_offer(user_id):
+    current = get_tea(user_id)
+    supabase.table("echidna_tea").upsert({
+        "user_id": str(user_id),
+        "offered_count": int(current.get("offered_count") or 0) + 1,
+        "accepted_count": int(current.get("accepted_count") or 0),
+        "refused_count": int(current.get("refused_count") or 0),
+        "last_choice": current.get("last_choice") or "",
+        "preference": current.get("preference") or "",
+        "last_offered_at": _now_iso(),
+        "updated_at": _now_iso(),
+    }, on_conflict="user_id").execute()
+
+
+def register_tea_choice(user_id, accepted):
+    current = get_tea(user_id)
+    key = "accepted_count" if accepted else "refused_count"
+    supabase.table("echidna_tea").upsert({
+        "user_id": str(user_id),
+        "offered_count": int(current.get("offered_count") or 0),
+        "accepted_count": int(current.get("accepted_count") or 0) + (1 if accepted else 0),
+        "refused_count": int(current.get("refused_count") or 0) + (0 if accepted else 1),
+        "last_choice": "accepted" if accepted else "refused",
+        "preference": current.get("preference") or "",
+        "updated_at": _now_iso(),
+    }, on_conflict="user_id").execute()
+
+
+# ---------------------------------------------------------------------------
+# Cartas
+# ---------------------------------------------------------------------------
+
+def save_letter(user_id, body):
+    result = supabase.table("echidna_letters").insert({
+        "user_id": str(user_id),
+        "body": str(body or "")[:4000],
+    }).execute()
+    return (result.data or [None])[0]
+
+
+def get_last_letter(user_id):
+    result = (
+        supabase.table("echidna_letters")
+        .select("body, created_at")
+        .eq("user_id", str(user_id))
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    return rows[0] if rows else None
+
+
+# ---------------------------------------------------------------------------
+# Omissões: o que ela escondeu e pode admitir depois
+# ---------------------------------------------------------------------------
+
+def save_omission(user_id, topic, hidden_part):
+    result = supabase.table("echidna_omissions").insert({
+        "user_id": str(user_id),
+        "topic": str(topic or "")[:60],
+        "hidden_part": str(hidden_part or "")[:900],
+    }).execute()
+    return (result.data or [None])[0]
+
+
+def get_pending_omission(user_id, topic=None):
+    query = (
+        supabase.table("echidna_omissions")
+        .select("id, topic, hidden_part, created_at")
+        .eq("user_id", str(user_id))
+        .is_("revealed_at", "null")
+        .order("created_at", desc=True)
+        .limit(1)
+    )
+    if topic:
+        query = query.eq("topic", str(topic)[:60])
+    rows = (query.execute().data or [])
+    return rows[0] if rows else None
+
+
+def mark_omission_hinted(omission_id):
+    supabase.table("echidna_omissions").update({
+        "hinted_at": _now_iso()
+    }).eq("id", omission_id).execute()
+
+
+def mark_omission_revealed(omission_id):
+    supabase.table("echidna_omissions").update({
+        "revealed_at": _now_iso()
+    }).eq("id", omission_id).execute()

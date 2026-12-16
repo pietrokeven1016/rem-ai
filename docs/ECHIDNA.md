@@ -266,3 +266,65 @@ que ela despeje enciclopédia em conversa fiada.
 
 **Ela não puxa conversa.** Não tem `spontaneous_ping_loop` nem aniversário
 automático: quem quer falar com ela vai até o Castelo dos Sonhos.
+
+## 12. O que a v11 acrescentou
+
+Tudo abaixo vive em `echidna_lore.py` (texto pronto, sem IA) e nas tabelas
+`echidna_*` da migração v11.
+
+### Ela vê imagens
+
+`bot_echidna.py:_describe_image()` lê o anexo — nome, tipo, tamanho e o texto
+alternativo, quando existe — e injeta isso no prompt como "imagem enviada por
+ele". Não é visão: é o que o Discord informa. Já basta para ela reagir a um
+print ou a um fanart sem inventar o que não viu.
+
+### O Castelo dos Sonhos tem clima
+
+`castle_period()` escolhe manhã, tarde, noite ou madrugada. Cada período tem
+atmosfera e humor próprios (manhã: lúcida e entediada; madrugada: mais honesta
+e mais fria). Depois de 12 horas de silêncio ela repara nisso — uma vez.
+
+### O que ela concluiu, não o que ela lembra
+
+`echidna_observations`. Não é resumo de conversa: é **conclusão**. "Pede
+desculpa antes de ser acusado." "Falou de morte sem rodeios." A mesma
+observação vista de novo não duplica: ganha confiança e passa a aparecer como
+`confirmado 2x` no prompt. `/observacoes` mostra à pessoa.
+
+### Ela testa as pessoas
+
+`echidna_experiments`. A cada sete mensagens, se não há pergunta em aberto, ela
+faz uma — "você prefere uma verdade que destrói ou uma mentira que sustenta?" —
+e a resposta seguinte é registrada como a resposta dele. `/experimento` lista
+o que ela coletou.
+
+### O chá é ritual
+
+`echidna_tea` guarda ofertas, aceites e recusas. Quem aceita sempre ganha um
+registro de intimidade; quem recusa sempre ganha um comentário — uma vez, sem
+cobrar.
+
+### Ela responde a quem fala SOBRE alguém
+
+`_is_talking_about_someone()`: mencionar o João em "o João disse que você é
+assustadora" não é falar com o João. Se a frase se dirige a ela, ela responde.
+
+### As outras bruxas
+
+`/conselho` traz Satella, Minerva, Daphne, Typhon, Carmilla e Sekhmet, cada
+uma com voz própria e escrita à mão — Daphne na terceira pessoa, Typhon
+chamando Echidna de "Dona", Carmilla gaguejando, Minerva gritando. Depois, o
+veredito da Echidna: ela comenta uma das respostas e fecha.
+
+### Ela mente por omissão
+
+`echidna_omissions`. De vez em quando ela responde pela metade — diz a parte
+verdadeira e guarda o resto, sem sinalizar. Se a pessoa insistir na direção
+certa (`omission_hinted`), ela admite: *"Você notou. Isso é raro."* e diz o que
+faltava.
+
+### `/carta`
+
+Termina em "E." — sem despedida afetuosa. Usa a última observação que ela tem
+sobre a pessoa.

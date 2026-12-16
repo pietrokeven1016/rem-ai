@@ -541,7 +541,15 @@ def _build_character_commands(character: str, ctx: dict) -> list:
 
     async def laboratorio(interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=False)
-        await interaction.followup.send(interactions.echidna_lab()[:1900])
+        import echidna_lore
+        periodo = echidna_lore.castle_period()
+        texto = (
+            f"**O laboratório de Echidna**\n\n"
+            f"{echidna_lore.CASTLE_ATMOSPHERE.get(periodo, '')}\n\n"
+            f"{echidna_lore.CASTLE_MOOD.get(periodo, '')}\n\n"
+            f"_O que você trouxe para eu examinar?_"
+        )
+        await interaction.followup.send(texto[:1900])
 
     async def explicar(interaction: discord.Interaction, termo: str):
         await interaction.response.defer(ephemeral=False)
@@ -572,10 +580,85 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         "carta": carta,
         "fofoca": fofoca,
     }
+    async def carta_echidna(interaction: discord.Interaction,
+                            tema: str = ""):
+        """A carta dela: sem despedida afetuosa, assinada 'E.'"""
+        await interaction.response.defer(ephemeral=False)
+        import echidna_lore
+        try:
+            memory = _memory_for(character, ctx)
+            observacoes = await asyncio.to_thread(
+                memory.get_observations, str(interaction.user.id), 5
+            )
+            texto = await asyncio.to_thread(
+                memory.get_user_memory, str(interaction.user.id)
+            )
+            corpo = echidna_lore.letter_body(
+                _display(interaction.user), tema,
+                [str(r.get("observation") or "") for r in observacoes],
+            )
+            await asyncio.to_thread(memory.save_letter, str(interaction.user.id), corpo)
+        except Exception as error:
+            print(f"[SLASH] echidna carta: {type(error).__name__}")
+            corpo = "Não consegui escrever a carta agora. O Castelo está gelado."
+        await interaction.followup.send(corpo[:1900], ephemeral=False)
+
+    async def experimento(interaction: discord.Interaction):
+        """O que ela concluiu sobre o servidor."""
+        await interaction.response.defer(ephemeral=False)
+        import echidna_lore
+        try:
+            memory = _memory_for(character, ctx)
+            respostas = await asyncio.to_thread(
+                memory.get_answered_experiments, str(interaction.user.id), 8
+            )
+            texto = echidna_lore.experiment_report(respostas)
+        except Exception as error:
+            print(f"[SLASH] echidna experimento: {type(error).__name__}")
+            texto = "Não consegui abrir os experimentos agora."
+        await interaction.followup.send(texto[:1900], ephemeral=False)
+
+    async def conselho(interaction: discord.Interaction,
+                       pergunta: str = "", tema: str = ""):
+        """As bruxas respondem e a Echidna dá o veredito dela."""
+        await interaction.response.defer(ephemeral=False)
+        import echidna_lore
+        texto = echidna_lore.council(pergunta, tema)
+        await interaction.followup.send(texto[:1900], ephemeral=False)
+
+    async def observacoes(interaction: discord.Interaction):
+        """O que ela já concluiu sobre você."""
+        await interaction.response.defer(ephemeral=False)
+        try:
+            memory = _memory_for(character, ctx)
+            rows = await asyncio.to_thread(
+                memory.get_observations, str(interaction.user.id), 8
+            )
+            if not rows:
+                texto = ("**Observações**\n\nAinda não concluí nada sobre você. "
+                         "Fale mais e eu volto a olhar.")
+            else:
+                linhas = ["**O que eu já concluí sobre você**", ""]
+                for row in rows:
+                    linhas.append(f"- {str(row.get('observation') or '')[:240]}")
+                linhas.append("")
+                linhas.append("_Não são lembranças do que você disse. São as minhas "
+                              "conclusões._")
+                texto = "\n".join(linhas)
+        except Exception as error:
+            print(f"[SLASH] echidna observacoes: {type(error).__name__}")
+            texto = "Não consegui abrir as observações agora."
+        await interaction.followup.send(texto[:1900], ephemeral=False)
+
     if str(character).casefold() == "echidna":
-        # Exclusivos dela: o laboratório e o glossário.
+        # Exclusivos dela: laboratório, glossário, carta, experimento, conselho
+        # e observações.
         callbacks["laboratorio"] = laboratorio
         callbacks["explicar"] = explicar
+        callbacks["experimento"] = experimento
+        callbacks["observacoes"] = observacoes
+        callbacks["conselho"] = conselho
+        callbacks["carta"] = carta_echidna
     return callbacks
 
 
@@ -629,6 +712,9 @@ DESCRIPTIONS = {
     "fofoca": "Ela comenta outro membro do servidor na frente de todos",
     "laboratorio": "Onde a Echidna está e o que ela estava fazendo",
     "explicar": "A Echidna explica um conceito do mundo dela",
+    "experimento": "As perguntas que a Echidna fez e o que você respondeu",
+    "observacoes": "O que a Echidna já concluiu sobre você",
+    "conselho": "As outras bruxas respondem e a Echidna dá o veredito",
     "resetar_conversa": "Apaga o histórico recente, mantendo memórias permanentes e relação",
     "limpar_memoria": "Inicia a limpeza de tudo o que a personagem sabe sobre você",
     "confirmar_limpeza": "Confirma a limpeza iniciada (vale por 2 minutos)",
@@ -667,6 +753,16 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
     discord.app_commands.describe(
         pergunta="Sobre o que ela deve dar a opinião dela"
     )(callbacks["aposta"])
+
+    if "conselho" in callbacks:
+        discord.app_commands.describe(
+            pergunta="O que você quer que elas julguem",
+            tema="Sobre o que é (amor, medo, morte, poder)",
+        )(callbacks["conselho"])
+    if "carta" in callbacks:
+        discord.app_commands.describe(
+            tema="Do que a carta trata (opcional)"
+        )(callbacks["carta"])
 
     if "explicar" in callbacks:
         async def _terms(current: discord.Interaction, text: str):

@@ -18,8 +18,10 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `stickers.py` — envio nativo de stickers e cooldowns independentes.
 - `spontaneous.py` — conversas, pings e follow-ups agendados.
 - `commands.py` / `admin_memory_panel.py` — comandos administrativos e painel interativo de memórias.
+- `echidna_lore.py` — as outras bruxas, a atmosfera do Castelo, o chá, as cartas e as omissões da Echidna (texto pronto, sem IA).
+- `lore_search.py` — busca na wiki de Re:Zero, filtrada pelo arco 6.
 - `routing.py` — roteamento de chamadas à Ram e à Echidna.
-- `tests/` — 286 testes locais (pytest ou unittest).
+- `tests/` — 348 testes locais (pytest ou unittest).
 - `supabase/` — esquema e migrações do banco, versionados.
 
 ## Variáveis obrigatórias
@@ -108,8 +110,12 @@ para os IDs de `ADMIN_USER_IDS`.
 | `/aposta <pergunta>` | Ela dá a opinião dela sobre uma pergunta |
 | `/carta` | Ela escreve uma carta curta para você |
 | `/fofoca <membro>` | Ela comenta outro membro do servidor, na frente de todos |
-| `/laboratorio` | *(só Echidna)* Onde ela está e o que estava fazendo |
+| `/laboratorio` | *(só Echidna)* Onde ela está, e a atmosfera do Castelo agora |
 | `/explicar <termo>` | *(só Echidna)* Ela explica um conceito do mundo dela |
+| `/carta <tema>` | *(só Echidna)* Uma carta dela — termina em "E." |
+| `/observacoes` | *(só Echidna)* O que ela já concluiu sobre você |
+| `/experimento` | *(só Echidna)* As perguntas que ela fez e o que você respondeu |
+| `/conselho <pergunta> <tema>` | *(só Echidna)* As seis bruxas respondem e ela dá o veredito |
 
 `/aposta` e `/carta` gastam uma chamada de IA e têm freio: `/aposta` libera a
 cada 10 minutos por pessoa, `/carta` a cada 30 minutos.
