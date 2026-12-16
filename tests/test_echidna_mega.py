@@ -554,3 +554,62 @@ def test_prompt_tells_her_when_to_use_the_sticker():
     fonte = inspect.getsource(main.generate_echidna_response)
     assert "QUANDO USAR A FIGURINHA" in fonte
     assert "Na dúvida, false" in fonte
+
+
+# ---------------------------------------------------------------------------
+# O chá: ela oferece por conta própria
+# ---------------------------------------------------------------------------
+
+def test_tea_offer_every_five_messages():
+    ofertas = [n for n in range(1, 21) if el.should_offer_tea(n, 0, 0, 0)]
+    assert ofertas == [5, 10, 15, 20]
+
+
+def test_no_offer_before_the_fifth_message():
+    assert not el.should_offer_tea(4, 0, 0, 0)
+
+
+def test_no_offer_for_someone_who_always_accepts():
+    """Quem já está com a xícara na mão não precisa ser convidado de novo."""
+    assert not el.should_offer_tea(10, 4, 3, 0)
+
+
+def test_offer_returns_for_someone_who_refused():
+    assert el.should_offer_tea(10, 3, 0, 3)
+
+
+def test_offer_text_is_fixed_and_short():
+    """O oferecimento vem do código: sai igual sempre e o registro sabe que houve."""
+    texto = el.tea_offer(chooser=lambda x: x[0])
+    assert texto in el.TEA_OFFER_LINES
+    assert len(texto) < 120
+
+
+# ---------------------------------------------------------------------------
+# Ela analisando: a mesma figurinha, outro motivo
+# ---------------------------------------------------------------------------
+
+def test_analysis_request_is_detected():
+    for frase in ("o que você acha dela?", "isso faz sentido?",
+                  "devo contar?", "me diz o que fazer"):
+        assert el.is_analysis_request(frase), frase
+
+
+def test_casual_message_is_not_analysis():
+    for frase in ("oi", "bom dia", "kkkk", "quem é a shaula?"):
+        assert not el.is_analysis_request(frase), frase
+
+
+def test_analysis_context_asks_for_the_sticker():
+    bloco = el.analysis_context()
+    assert "use_sticker" in bloco
+    assert "analisando" in bloco.casefold()
+
+
+def test_prompt_allows_the_sticker_when_analysing():
+    """A figurinha tem dois motivos: esperar e analisar."""
+    import inspect
+    import main
+    fonte = inspect.getsource(main.generate_echidna_response)
+    assert "pediu um julgamento" in fonte.casefold()
+    assert "OFEREÇA O CHÁ NESTA RESPOSTA" in fonte

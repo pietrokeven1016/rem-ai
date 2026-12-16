@@ -2060,7 +2060,9 @@ A figurinha é você tomando chá, com os olhos arregalados e a expressão vazia
 Ela não é uma reação — é uma pausa. Serve para quando a resposta certa é não
 dizer nada, ou dizer e depois esperar o efeito.
 use_sticker = true somente quando pelo menos uma destas for verdade:
-- Alguém aceitou o seu chá, ou o ritual do chá está em jogo.
+- Alguém aceitou o seu chá, ou você acabou de oferecer chá nesta resposta.
+- Ele pediu um julgamento seu ("o que você acha?", "faz sentido?", "devo?").
+  Aqui a xícara é a sua cara de quem está analisando.
 - Você fez uma pergunta desconfortável e vai ficar esperando a resposta.
 - Alguém perguntou algo que você não vai responder (o segredo), e o silêncio
   diz mais do que uma frase.
@@ -2112,15 +2114,40 @@ Retorne exclusivamente JSON válido com "message" (fala natural de Echidna) e
     # --- O chá: ritual com estado ---
     try:
         tea = memory_echidna.get_tea(user_id)
+        aceitos = int(tea.get("accepted_count") or 0)
+        recusados = int(tea.get("refused_count") or 0)
         bloco = echidna_lore.tea_context(
-            int(tea.get("accepted_count") or 0),
-            int(tea.get("refused_count") or 0),
-            str(tea.get("last_choice") or ""),
+            aceitos, recusados, str(tea.get("last_choice") or "")
         )
         if bloco:
             system_prompt += "\n\nCHÁ\n" + bloco
+        # Ela oferece por conta própria, de vez em quando. O oferecimento é
+        # fixo (vem do código, não do modelo) para não sair diferente toda vez
+        # e para o registro saber que houve oferta.
+        contagem = 0
+        try:
+            contagem = int(ctx["echidna_message_counts"].get(str(user_id), 0))
+        except Exception:
+            contagem = 0
+        if echidna_lore.should_offer_tea(
+            contagem, int(tea.get("offered_count") or 0), aceitos, recusados
+        ):
+            system_prompt += (
+                "\n\nOFEREÇA O CHÁ NESTA RESPOSTA\n"
+                "Termine a resposta oferecendo chá, nestas palavras exatas: "
+                f"\"{echidna_lore.tea_offer()}\"\n"
+                "Não explique por quê. Não insista se ele não responder."
+            )
+            try:
+                memory_echidna.register_tea_offer(user_id)
+            except Exception:
+                pass
     except Exception as error:
         print("[CHÁ] Echidna: falha ao carregar estado:", type(error).__name__)
+
+    # --- Ela examinando o que ele trouxe ---
+    if echidna_lore.is_analysis_request(latest_message):
+        system_prompt += "\n\n" + echidna_lore.analysis_context()
 
     # --- Mentira por omissão ---
     try:

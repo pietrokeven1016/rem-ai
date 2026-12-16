@@ -354,6 +354,27 @@ TEA_REFUSE_LINES = (
 )
 
 
+# Quando ela oferece o chá por conta própria. Não é a cada mensagem: o
+# oferecimento só tem graça se for raro.
+TEA_OFFER_EVERY = 5
+
+
+def should_offer_tea(message_count: int, offered: int, accepted: int,
+                     refused: int) -> bool:
+    """Ela oferece chá agora?
+
+    A cada TEA_OFFER_EVERY mensagens, e nunca para quem já está com a xícara
+    na mão (aceitou mais do que recusou, e pelo menos duas vezes).
+    """
+    if message_count < TEA_OFFER_EVERY:
+        return False
+    if message_count % TEA_OFFER_EVERY != 0:
+        return False
+    if accepted >= 2 and accepted > refused:
+        return False
+    return True
+
+
 def tea_offer(chooser=None) -> str:
     return (chooser or random.choice)(list(TEA_OFFER_LINES))
 
@@ -361,6 +382,32 @@ def tea_offer(chooser=None) -> str:
 def tea_reply(accepted: bool, chooser=None) -> str:
     pool = TEA_ACCEPT_LINES if accepted else TEA_REFUSE_LINES
     return (chooser or random.choice)(list(pool))
+
+
+# O outro lado: ela examinando o que você trouxe. A figurinha é a mesma, mas
+# o motivo muda — aqui ela está analisando, não esperando.
+ANALYSIS_CUES = (
+    "o que você acha", "o que voce acha", "me diz o que", "avalia",
+    "avaliar", "analisa", "analisar", "o que isso significa",
+    "faz sentido", "você concorda", "voce concorda", "o que eu faço",
+    "o que eu faco", "vale a pena", "devo ", "por que isso",
+    "o que tem de errado", "o que há de errado",
+)
+
+
+def is_analysis_request(message: str) -> bool:
+    """A pessoa pediu um julgamento? Então ela examina, não só responde."""
+    texto = str(message or "").casefold()
+    return any(pista in texto for pista in ANALYSIS_CUES)
+
+
+def analysis_context() -> str:
+    return (
+        "ELE PEDIU UM JULGAMENTO\n"
+        "Você está examinando o que ele trouxe, como faria no laboratório. "
+        "Responda com uma leitura, não com um conselho. E marque use_sticker: "
+        "a xícara aqui é a sua cara de quem está analisando."
+    )
 
 
 def tea_context(accepted: int, refused: int, last_choice: str) -> str:

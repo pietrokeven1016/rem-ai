@@ -305,6 +305,13 @@ o que ela coletou.
 registro de intimidade; quem recusa sempre ganha um comentário — uma vez, sem
 cobrar.
 
+**Ela oferece sozinha** a cada 5 mensagens (`should_offer_tea`), e nunca para
+quem já aceitou duas vezes ou mais — quem já está com a xícara na mão não
+precisa ser convidado de novo. A frase do oferecimento vem do **código**, não
+do modelo: sai igual sempre, e o registro sabe que houve oferta. Você aceita
+respondendo `aceito`, `quero chá`, `pode ser`; recusa com `dispenso`, `passo`,
+`não obrigado`.
+
 ### Ela responde a quem fala SOBRE alguém
 
 `_is_talking_about_someone()`: mencionar o João em "o João disse que você é
@@ -358,7 +365,9 @@ arregalados, expressão vazia. Fica em `stickers.py`, junto das das irmãs.
 A figurinha **não é reação: é pausa.** O prompt só autoriza quando uma destas
 é verdade:
 
-- alguém aceitou o chá, ou o ritual está em jogo;
+- alguém aceitou o chá, ou ela acabou de oferecer;
+- ele pediu um julgamento ("o que você acha?", "faz sentido?", "devo?") — aqui
+  a xícara é a cara de quem está analisando;
 - ela fez uma pergunta desconfortável e vai esperar a resposta;
 - a pergunta caiu no segredo, e o silêncio diz mais que uma frase;
 - alguém falou bobagem e não vale gastar palavras;

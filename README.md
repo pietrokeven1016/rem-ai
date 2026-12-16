@@ -21,7 +21,7 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `echidna_lore.py` — as outras bruxas, a atmosfera do Castelo, o chá, as cartas e as omissões da Echidna (texto pronto, sem IA).
 - `lore_search.py` — busca na wiki de Re:Zero, filtrada pelo arco 6.
 - `routing.py` — roteamento de chamadas à Ram e à Echidna.
-- `tests/` — 370 testes locais (pytest ou unittest).
+- `tests/` — 379 testes locais (pytest ou unittest).
 - `supabase/` — esquema e migrações do banco, versionados.
 
 ## Variáveis obrigatórias
