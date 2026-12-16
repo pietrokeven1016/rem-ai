@@ -70,33 +70,51 @@ Ordem: Gemini → Groq → Cloudflare Workers AI → OpenRouter. Cooldowns locai
 - Figurinhas nativas, cooldown de 3 minutos por personagem.
 - Menções espontâneas, conversas entre as irmãs e intervenções ocasionais.
 - Recados Rem → Ram e Ram → Rem.
-- `!admin_relacoes` restrito à administração (consulta e ajuste); relatório enviado por DM.
+- Comandos administrativos restritos a `ADMIN_USER_IDS` (veja a seção de comandos).
 
 ## Comandos
 
-Rem:
-- `!rem_resetar_conversa`
-- `!limpar_memoria` → `!confirmar_limpeza` / `!cancelar_limpeza`
-- `!rem_sem_mencoes` / `!rem_aceitar_mencoes`
-- `!minhas_promessas`
+### Comandos de barra (slash)
 
-Ram:
-- `!ram_resetar_conversa`
-- `!ram_limpar_memoria` → `!ram_confirmar_limpeza` / `!ram_cancelar_limpeza`
-- `!ram_sem_mencoes` / `!ram_aceitar_mencoes`
-- `!ram_minhas_promessas`
+Todos os comandos usam `/`. Os comandos de personagem aparecem na conta de cada
+personagem: `/perfil` no bot da Rem responde como a Rem; no bot da Ram, como a
+Ram. Os comandos administrativos ficam apenas na conta da Rem e só funcionam
+para os IDs de `ADMIN_USER_IDS`.
 
-Admin (somente os IDs de `ADMIN_USER_IDS`):
-- `/painel` — comando slash da conta Rem que abre o painel privado de memórias. Também aceita a mensagem de texto `/painel` como alternativa. Na primeira inicialização, a publicação do comando global pode levar alguns minutos para aparecer no Discord.
-  - Selecione Rem ou Ram, defina o ID do usuário-alvo, adicione lembranças e liste/edite/exclua os registros.
-  - Cada registro é salvo no Supabase separado por personagem e usuário. A personagem correspondente recebe esses fatos como acontecimentos já vividos na continuidade do roleplay.
-  - O padrão do usuário-alvo é você mesmo (`928304614594449459`). Para outra pessoa, informe o ID Discord dela.
-- `!admin_relacoes [@membro ou ID]` — consulta por DM. Restrita à administração, porque expõe dados privados de outra pessoa.
-- `!admin_relacoes ajustar @membro rem confianca +20` — ajuste manual, também só para a administração.
-- Atributos: `confianca`, `afinidade`, `irritacao`; valores com sinal, como `+15` ou `-10`.
-- Personagem: `rem` ou `ram`. Use `eu` no lugar do membro para ajustar seu próprio relacionamento.
-- Os valores são limitados a 0–100 e salvos na tabela individual de cada personagem no Supabase.
-- As lembranças do `/painel` usam a tabela `sisters_shared_memory`.
+**Qualquer pessoa do servidor:**
+
+| Comando | O que faz |
+|---|---|
+| `/resetar_conversa` | Apaga o histórico recente, mantendo memórias permanentes e a relação |
+| `/limpar_memoria` | Inicia a limpeza de tudo o que a personagem sabe sobre você |
+| `/confirmar_limpeza` | Confirma a limpeza (vale 2 minutos) |
+| `/cancelar_limpeza` | Cancela uma limpeza aguardando confirmação |
+| `/sem_mencoes` | A personagem para de marcar você para puxar conversa |
+| `/aceitar_mencoes` | A personagem volta a poder marcar você |
+| `/minhas_promessas` | Mostra as promessas que ela acompanha para você |
+| `/perfil [membro]` | Mostra o que ela lembra de um membro (relação, marcas, assuntos) |
+
+**Somente administração:**
+
+| Comando | O que faz |
+|---|---|
+| `/admin_painel` | Abre o painel privado de memórias de Rem e Ram |
+| `/admin_relacoes [membro]` | Confiança, afinidade, irritação e interações |
+| `/admin_ajustar_relacao` | Soma um valor a confiança, afinidade ou irritação |
+| `/admin_esquecer_membro` | Apaga tudo o que as personagens sabem de um membro |
+| `/admin_status` | Latência, acerto do cache e linhas de memória |
+
+Os comandos antigos com `!` **não existem mais**. Mensagens que começam com `!`
+agora são tratadas como conversa normal.
+
+### Painel de memórias (`/admin_painel`)
+
+- Selecione Rem ou Ram, escolha a pessoa-alvo (menção, nome ou ID), adicione
+  lembranças e liste, edite ou exclua os registros.
+- O painel mostra **nome e foto** da pessoa-alvo, não o ID cru.
+- Cada registro é salvo no Supabase separado por personagem e usuário. A
+  personagem correspondente recebe esses fatos como acontecimentos vividos.
+- As lembranças do painel usam a tabela `sisters_shared_memory`.
 
 O reset de conversa remove apenas o histórico curto da personagem com o autor. A limpeza completa remove os dados pessoais e o relacionamento daquele membro com aquela personagem, além de registros atribuídos que possam ser identificados com segurança.
 
