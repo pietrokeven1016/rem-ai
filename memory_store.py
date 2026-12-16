@@ -135,6 +135,17 @@ class CharacterMemory:
             "display_name": display_name,
         }).eq("user_id", user_id).execute()
 
+    def count_rows(self):
+        """Número aproximado de linhas de memória — usado pelo /admin_status."""
+        total = 0
+        for table in (self.history_table, self.user_memory_table, self.relationships_table):
+            try:
+                result = self.client.table(table).select("id", count="exact").limit(1).execute()
+                total += int(getattr(result, "count", 0) or 0)
+            except Exception:
+                pass
+        return total
+
     def clear_user_data(self, user_id):
         user_id = str(user_id)
         for table in (self.history_table, self.user_memory_table, self.relationships_table):

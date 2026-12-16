@@ -80,13 +80,8 @@ async def handle_ram_message(message, ctx):
     request_started = time.monotonic()
 
     async with channel_lock, lock:
-        if await ctx["handle_my_promises_command"](message, "ram", ctx["promises"]):
-            return
-        if await ctx["handle_ram_memory_command"](message, user_id):
-            return
+        # Os comandos de barra (slash) substituíram os antigos comandos "!".
         if await ctx["handle_verify_social_command"](message, ctx["memory_ram"]):
-            return
-        if await ctx["handle_profile_command"](message, ctx["memory_ram"], "ram"):
             return
         if message.content.strip().lower().startswith((
             "!limpar_memoria", "!cancelar_limpeza", "!confirmar_limpeza",

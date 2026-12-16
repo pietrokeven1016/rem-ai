@@ -68,19 +68,9 @@ async def handle_rem_message(message, ctx):
     request_started = time.monotonic()
 
     async with channel_lock, lock:
-        # O painel é atendido somente pelo bot da Rem para evitar respostas duplicadas
-        # quando as duas contas estão conectadas ao mesmo servidor/canal.
-        if await ctx["handle_admin_memory_panel"](message, ctx["memory_ram"]):
-            return
-        if await ctx["handle_admin_relations_command"](message, ctx["memory"], ctx["memory_ram"]):
-            return
-        if await ctx["handle_my_promises_command"](message, "rem", ctx["promises"]):
-            return
+        # Os comandos de barra (slash) substituíram os antigos comandos "!".
+        # O que começa com "!" não é mais comando: vira conversa normal.
         if await ctx["handle_verify_social_command"](message, ctx["memory"]):
-            return
-        if await ctx["handle_profile_command"](message, ctx["memory"], "rem"):
-            return
-        if await ctx["handle_memory_command"](message, user_id):
             return
 
         # Só Rem ignora chamados exclusivamente dirigidos a Ram. Saudações

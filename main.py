@@ -87,35 +87,38 @@ def build_discord_intents():
 
 bot = discord.Client(intents=build_discord_intents())
 ram_bot = discord.Client(intents=build_discord_intents())
+# Cada personagem tem sua própria árvore de comandos: quem responde a /perfil
+# no bot da Rem é a Rem. A árvore da administração fica na conta da Rem, para
+# não duplicar os comandos de dono em três contas.
+rem_command_tree = discord.app_commands.CommandTree(bot)
+ram_command_tree = discord.app_commands.CommandTree(ram_bot)
 admin_command_tree = discord.app_commands.CommandTree(bot)
 admin_commands_synced = False
 
+# Contexto único passado aos módulos de comandos e serviços.
+def _shared_ctx():
+    return {
+        "memory": memory,
+        "memory_ram": memory_ram,
+        "promises": promises,
+        "message_counts": message_counts,
+        "ram_message_counts": ram_message_counts,
+        "pending_memory_clears": pending_memory_clears,
+        "ram_pending_memory_clears": ram_pending_memory_clears,
+        "clear_shared_user_contributions": clear_shared_user_contributions,
+        "bot": bot,
+        "ram_bot": ram_bot,
+    }
 
-@admin_command_tree.command(
-    name="painel",
-    description="Abre o painel privado para gerenciar as memórias de Rem e Ram.",
-)
-async def admin_memory_slash_command(interaction: discord.Interaction):
-    if not is_admin_user(interaction.user):
-        await interaction.response.send_message(
-            "Você não tem permissão para abrir o painel administrativo.",
-            ephemeral=True,
-        )
-        print(f"[ADMIN MEMÓRIAS] Slash command negado para {interaction.user.id}.")
-        return
-    try:
-        from admin_memory_panel import create_admin_memory_panel
-        embed, view = create_admin_memory_panel(
-            interaction.user.id, memory_ram, getattr(interaction, "user", None)
-        )
-        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
-        print(f"[ADMIN MEMÓRIAS] Slash command aberto por {interaction.user.id}.")
-    except Exception as error:
-        print(f"[ADMIN MEMÓRIAS] Falha no slash command: {type(error).__name__}: {str(error)[:250]}")
-        await interaction.response.send_message(
-            "Não consegui abrir o painel. Verifique a conexão com o Supabase e tente novamente.",
-            ephemeral=True,
-        )
+
+def _register_slash_commands():
+    """Registra os comandos de barra de cada personagem e da administração."""
+    import slash_commands as slash
+    shared = _shared_ctx()
+    slash.register_character_commands(rem_command_tree, "rem", shared)
+    slash.register_character_commands(ram_command_tree, "ram", shared)
+    slash.register_admin_commands(admin_command_tree, shared)
+
 
 message_counts = {}
 user_locks = {}
@@ -1342,150 +1345,6 @@ async def promise_followup_loop():
     await spontaneous_service.promise_followup_loop(globals())
 
 
-async def handle_memory_command(message, user_id):
-    command = message.content.strip().lower()
-    now = asyncio.get_running_loop().time()
-
-    if command == "!rem_resetar_conversa":
-        try:
-            await asyncio.to_thread(memory.clear_conversation_history, user_id)
-            message_counts[user_id] = 0
-            await message.reply(
-                "Pronto. Apaguei apenas o histórico recente das nossas conversas. "
-                "Minhas lembranças permanentes sobre você e nossa relação continuam guardadas.",
-                mention_author=False,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-            print(f"[MEMÓRIA] Histórico recente da Rem resetado para o usuário {user_id}.")
-        except Exception as error:
-            print("Erro ao resetar histórico da Rem:", type(error).__name__, str(error)[:350])
-            await message.reply(
-                "Não consegui limpar nosso histórico agora. Suas memórias permanentes não foram alteradas.",
-                mention_author=False,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-        return True
-
-    if command == "!limpar_memoria":
-        pending_memory_clears[user_id] = (
-            now + CLEAR_CONFIRMATION_SECONDS
-        )
-
-        await message.reply(
-            "Você está prestes a apagar toda a memória que Rem "
-            "guardou sobre você, incluindo o histórico, as lembranças pessoais e a relação construída.\n\n"
-            "Isso não apaga minha personalidade nem a história de Lugunica.\n\n"
-            "Para continuar, digite `!confirmar_limpeza` em até 2 minutos. "
-            "Para desistir, digite `!cancelar_limpeza`.",
-            mention_author=False,
-            allowed_mentions=discord.AllowedMentions.none(),
-        )
-        return True
-
-    if command == "!cancelar_limpeza":
-        if user_id in pending_memory_clears:
-            pending_memory_clears.pop(user_id, None)
-            await message.reply(
-                "A limpeza foi cancelada. Suas lembranças continuam guardadas.",
-                mention_author=False,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-        else:
-            await message.reply(
-                "Não há nenhuma limpeza aguardando confirmação.",
-                mention_author=False,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-        return True
-
-    if command == "!rem_sem_mencoes":
-        try:
-            await asyncio.to_thread(memory.set_rem_ping_opt_out, user_id, True)
-            await message.reply(
-                "Entendido. Rem não vai mais marcar você para iniciar conversas espontâneas. "
-                "Você ainda pode conversar com ela normalmente.",
-                mention_author=False,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-        except Exception as error:
-            print("Erro ao atualizar preferência de menções:", str(error)[:300])
-            await message.reply("Não consegui salvar essa preferência agora.", mention_author=False)
-        return True
-
-    if command == "!rem_aceitar_mencoes":
-        try:
-            await asyncio.to_thread(memory.set_rem_ping_opt_out, user_id, False)
-            await message.reply(
-                "Certo. Rem poderá marcar você ocasionalmente quando sentir vontade de conversar.",
-                mention_author=False,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-        except Exception as error:
-            print("Erro ao atualizar preferência de menções:", str(error)[:300])
-            await message.reply("Não consegui salvar essa preferência agora.", mention_author=False)
-        return True
-
-    if command == "!confirmar_limpeza":
-        expires_at = pending_memory_clears.get(user_id)
-
-        if expires_at is None:
-            await message.reply(
-                "Não há uma limpeza aguardando confirmação. "
-                "Use `!limpar_memoria` primeiro.",
-                mention_author=False,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-            return True
-
-        if now > expires_at:
-            pending_memory_clears.pop(user_id, None)
-            await message.reply(
-                "O prazo de confirmação expirou. "
-                "Se ainda quiser apagar tudo, inicie novamente.",
-                mention_author=False,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-            return True
-
-        pending_memory_clears.pop(user_id, None)
-
-        try:
-            await asyncio.to_thread(memory.clear_user_data, user_id)
-            await asyncio.to_thread(promises.clear_user_promises, "rem", user_id)
-            await asyncio.to_thread(clear_shared_user_contributions, user_id)
-            message_counts[user_id] = 0
-
-            await message.reply(
-                "Pronto. Apaguei o histórico, as lembranças pessoais e os dados da relação de vocês. "
-                "Registros compartilhados antigos sem identificação de autor podem permanecer para não apagar informações de outros membros.",
-                mention_author=False,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-            print(f"Memória e histórico apagados para o usuário {user_id}.")
-
-        except Exception as error:
-            print(
-                "Erro ao limpar memória:",
-                type(error).__name__,
-                str(error)[:500],
-            )
-            await message.reply(
-                "Não consegui concluir a limpeza agora. "
-                "Suas informações podem continuar salvas; "
-                "tente novamente mais tarde.",
-                mention_author=False,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-
-        return True
-
-    return False
-
-
-# =========================
-# FILTRO DE RESPOSTAS A OUTROS USUÁRIOS
-# =========================
-
 async def is_reply_to_another_user(message):
     """
     Mensagens normais são respondidas sem exigir menção ou chamar Rem.
@@ -1739,12 +1598,15 @@ async def on_ready():
 
     print(f"Rem está online como {bot.user}")
     if not admin_commands_synced:
-        try:
-            await admin_command_tree.sync()
-            admin_commands_synced = True
-            print("Comando slash /painel sincronizado na conta da Rem.")
-        except Exception as error:
-            print("Falha ao sincronizar /painel:", type(error).__name__, str(error)[:250])
+        _register_slash_commands()
+        for tree, label in ((rem_command_tree, "personagem"), (admin_command_tree, "administração")):
+            try:
+                await tree.sync()
+                print(f"[SLASH] Árvore de {label} da Rem sincronizada.")
+            except Exception as error:
+                print(f"[SLASH] Falha ao sincronizar {label} da Rem:",
+                      type(error).__name__, str(error)[:250])
+        admin_commands_synced = True
     print(
         "[INTENTS] Rem: "
         f"guilds={bot.intents.guilds}, messages={bot.intents.messages}, "
@@ -2001,83 +1863,6 @@ async def is_reply_to_ram(message):
     return bool(original and ram_bot.user and original.author.id == ram_bot.user.id)
 
 
-async def handle_ram_memory_command(message, user_id):
-    command = message.content.strip().lower()
-    now = asyncio.get_running_loop().time()
-
-    if command == "!ram_resetar_conversa":
-        try:
-            await asyncio.to_thread(memory_ram.clear_conversation_history, user_id)
-            ram_message_counts[user_id] = 0
-            text = (
-                "Pronto. Apaguei apenas o histórico recente das nossas conversas. "
-                "Minhas lembranças permanentes sobre você e nossa relação continuam guardadas."
-            )
-            print(f"[MEMÓRIA] Histórico recente da Ram resetado para o usuário {user_id}.")
-        except Exception as error:
-            print("Erro ao resetar histórico da Ram:", type(error).__name__, str(error)[:350])
-            text = "Não consegui limpar nosso histórico agora. Suas memórias permanentes não foram alteradas."
-        await message.reply(
-            text, mention_author=False,
-            allowed_mentions=discord.AllowedMentions.none()
-        )
-        return True
-
-    if command == "!ram_limpar_memoria":
-        ram_pending_memory_clears[user_id] = now + CLEAR_CONFIRMATION_SECONDS
-        text = (
-            "Você está prestes a apagar o histórico, as lembranças pessoais e os dados "
-            "da relação que Ram guardou sobre você.\n\n"
-            "Digite `!ram_confirmar_limpeza` em até 2 minutos para continuar "
-            "ou `!ram_cancelar_limpeza` para desistir."
-        )
-    elif command == "!ram_cancelar_limpeza":
-        text = (
-            "A limpeza foi cancelada. Suas lembranças continuam guardadas."
-            if ram_pending_memory_clears.pop(user_id, None) is not None
-            else "Não há limpeza da Ram aguardando confirmação."
-        )
-    elif command in ("!ram_sem_mencoes", "!ram_aceitar_mencoes"):
-        opted_out = command == "!ram_sem_mencoes"
-        try:
-            await asyncio.to_thread(memory_ram.set_ram_ping_opt_out, user_id, opted_out)
-            text = (
-                "Certo. Ram não vai marcar você para iniciar conversas espontâneas."
-                if opted_out else
-                "Está bem. Ram poderá marcar você ocasionalmente, quando houver motivo."
-            )
-        except Exception as error:
-            print("Erro ao salvar preferência de menções da Ram:", str(error)[:250])
-            text = "Não consegui salvar essa preferência agora."
-    elif command == "!ram_confirmar_limpeza":
-        expires = ram_pending_memory_clears.get(user_id)
-        if expires is None:
-            text = "Não há limpeza aguardando confirmação. Use `!ram_limpar_memoria` primeiro."
-        elif now > expires:
-            ram_pending_memory_clears.pop(user_id, None)
-            text = "O prazo expirou. Se ainda quiser apagar tudo, inicie novamente."
-        else:
-            ram_pending_memory_clears.pop(user_id, None)
-            try:
-                await asyncio.to_thread(memory_ram.clear_user_data, user_id)
-                await asyncio.to_thread(promises.clear_user_promises, "ram", user_id)
-                await asyncio.to_thread(clear_shared_user_contributions, user_id)
-                ram_message_counts[user_id] = 0
-                text = ("Pronto. Apaguei meu histórico, minhas lembranças pessoais e os dados da nossa relação. "
-                        "Registros compartilhados antigos sem identificação de autor podem permanecer para não apagar informações de outros membros.")
-            except Exception as error:
-                print("Erro ao limpar memória da Ram:", type(error).__name__, str(error)[:300])
-                text = "Não consegui concluir a limpeza agora. Tente novamente mais tarde."
-    else:
-        return False
-
-    await message.reply(
-        text, mention_author=False,
-        allowed_mentions=discord.AllowedMentions.none()
-    )
-    return True
-
-
 async def choose_ram_ping_candidate(guild):
     now = datetime.now(timezone.utc)
     try:
@@ -2157,6 +1942,12 @@ Se não houver assunto natural, retorne exatamente SEM_NOVIDADE.
 async def on_ready():
     global social_ping_task, last_activity_at
     print(f"Ram está online como {ram_bot.user}")
+    try:
+        _register_slash_commands()
+        await ram_command_tree.sync()
+        print("[SLASH] Árvore da Ram sincronizada.")
+    except Exception as error:
+        print("[SLASH] Falha ao sincronizar a Ram:", type(error).__name__, str(error)[:250])
     print(
         "[INTENTS] Ram: "
         f"guilds={ram_bot.intents.guilds}, messages={ram_bot.intents.messages}, "

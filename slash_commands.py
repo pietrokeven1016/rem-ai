@@ -1,0 +1,500 @@
+"""Comandos de barra (slash) das personagens e da administração.
+
+Cada personagem tem seu próprio `CommandTree`, preso à sua conta: quem responde
+a `/perfil` no bot da Rem é a Rem, e assim por diante. A administração fica em
+uma árvore separada, com os comandos de dono.
+
+Regra de acesso:
+- comandos das personagens: qualquer pessoa do servidor;
+- comandos de administração: só quem está em ADMIN_USER_IDS.
+"""
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+
+import discord
+
+from commands import ADMIN_USER_IDS, is_admin_user
+
+# Nomes das personagens tratadas por este módulo (sem acento, minúsculo).
+CHARACTER_LABELS = {
+    "rem": "Rem",
+    "ram": "Ram",
+    "beatrice": "Beatrice",
+}
+
+CLEAR_CONFIRMATION_SECONDS = 120
+
+
+# ---------------------------------------------------------------------------
+# Utilidades
+# ---------------------------------------------------------------------------
+
+def _label(character: str) -> str:
+    return CHARACTER_LABELS.get(str(character).casefold(), str(character).title())
+
+
+def _memory_for(character: str, ctx: dict):
+    key = str(character).casefold()
+    if key == "ram":
+        return ctx.get("memory_ram")
+    if key == "beatrice":
+        return ctx.get("memory_beatrice")
+    return ctx.get("memory")
+
+
+def _pending_clears(ctx: dict, character: str) -> dict:
+    key = str(character).casefold()
+    if key == "ram":
+        return ctx.setdefault("ram_pending_memory_clears", {})
+    if key == "beatrice":
+        return ctx.setdefault("beatrice_pending_memory_clears", {})
+    return ctx.setdefault("pending_memory_clears", {})
+
+
+def _counts(ctx: dict, character: str) -> dict:
+    key = str(character).casefold()
+    if key == "ram":
+        return ctx.setdefault("ram_message_counts", {})
+    if key == "beatrice":
+        return ctx.setdefault("beatrice_message_counts", {})
+    return ctx.setdefault("message_counts", {})
+
+
+def _display(user) -> str:
+    name = getattr(user, "display_name", None) or getattr(user, "name", "membro")
+    return discord.utils.escape_markdown(str(name))
+
+
+# ---------------------------------------------------------------------------
+# Corpos dos comandos (testáveis sem Discord)
+# ---------------------------------------------------------------------------
+
+def reset_conversation(memory_module, counts: dict, user_id: str, character: str) -> str:
+    """Apaga o histórico recente e mantém memórias permanentes e relação."""
+    memory_module.clear_conversation_history(user_id)
+    counts[user_id] = 0
+    return (
+        f"Pronto. Apaguei apenas o histórico recente das nossas conversas com a "
+        f"**{_label(character)}**. As lembranças permanentes e a nossa relação continuam guardadas."
+    )
+
+
+def start_memory_clear(pending: dict, user_id: str, character: str) -> str:
+    pending[user_id] = time.monotonic() + CLEAR_CONFIRMATION_SECONDS
+    label = _label(character)
+    return (
+        f"Você está prestes a apagar tudo o que a **{label}** guardou sobre você: "
+        f"histórico, lembranças pessoais e os dados da relação.\n\n"
+        f"Confirme em até **2 minutos**. Se não confirmar, nada é apagado."
+    )
+
+
+def cancel_memory_clear(pending: dict, user_id: str, character: str) -> str:
+    if pending.pop(user_id, None) is not None:
+        return "A limpeza foi cancelada. Suas lembranças continuam guardadas."
+    return f"Não há nenhuma limpeza da {_label(character)} aguardando confirmação."
+
+
+def confirm_memory_clear(pending: dict, user_id: str, character: str,
+                         memory_module, promises_module, counts: dict,
+                         clear_shared=None) -> str:
+    expires = pending.get(user_id)
+    label = _label(character)
+    if expires is None:
+        return f"Não há limpeza aguardando confirmação. Use `/limpar_memoria` primeiro."
+    if time.monotonic() > expires:
+        pending.pop(user_id, None)
+        return "O prazo de confirmação expirou. Se ainda quiser apagar tudo, inicie novamente."
+
+    pending.pop(user_id, None)
+    memory_module.clear_user_data(user_id)
+    try:
+        promises_module.clear_user_promises(character, user_id)
+    except Exception:
+        pass
+    if clear_shared is not None:
+        try:
+            clear_shared(user_id)
+        except Exception:
+            pass
+    counts[user_id] = 0
+    return (
+        f"Pronto. Apaguei o histórico, as lembranças pessoais e os dados da relação com a **{label}**. "
+        "Registros compartilhados antigos sem identificação de autor podem permanecer "
+        "para não apagar informações de outros membros."
+    )
+
+
+def set_mentions(memory_module, user_id: str, character: str, allowed: bool) -> str:
+    memory_module.set_ping_opt_out(user_id, not allowed)
+    label = _label(character)
+    if allowed:
+        return f"Certo. A **{label}** poderá marcar você ocasionalmente quando sentir vontade de conversar."
+    return (
+        f"Entendido. A **{label}** não vai mais marcar você para iniciar conversas. "
+        "Você continua podendo falar com ela normalmente."
+    )
+
+
+def list_promises(promises_module, character: str, user_id: str) -> str:
+    rows = promises_module.list_user_promises(character, user_id, 10)
+    label = _label(character)
+    if not rows:
+        return f"A **{label}** não está acompanhando nenhuma promessa sua."
+    lines = []
+    for row in rows:
+        due = str(row.get("due_at") or "sem prazo")[:16].replace("T", " ")
+        status = str(row.get("status") or "pendente")
+        text = str(row.get("promise_text") or "")[:170]
+        lines.append(f"• {text}\n  └ prazo: `{due}` · estado: `{status}`")
+    return f"**Promessas que a {label} acompanha para você:**\n" + "\n".join(lines)
+
+
+def relationship_report(rem_memory, ram_memory, target_id: str, target_name: str,
+                        include_beatrice=None) -> str:
+    def fmt(label, row):
+        return (
+            f"**{label}**\n"
+            f"Confiança `{row.get('trust_score', 50)}` · "
+            f"Afinidade `{row.get('affinity_score', 50)}` · "
+            f"Irritação `{row.get('irritation_score', 0)}`\n"
+            f"Interações `{row.get('interaction_count', 0)}`"
+        )
+
+    blocks = [fmt("Rem", rem_memory.get_relationship(target_id)),
+              fmt("Ram", ram_memory.get_relationship(target_id))]
+    if include_beatrice is not None:
+        try:
+            blocks.append(fmt("Beatrice", include_beatrice.get_relationship(target_id)))
+        except Exception:
+            pass
+    return (f"**Relacionamentos de {discord.utils.escape_markdown(target_name)}** "
+            f"(`{target_id}`)\n\n" + "\n\n".join(blocks))
+
+
+# ---------------------------------------------------------------------------
+# Montagem dos comandos
+# ---------------------------------------------------------------------------
+
+def _build_character_commands(character: str, ctx: dict) -> list:
+    """Devolve as funções de callback dos comandos de uma personagem."""
+    label = _label(character)
+
+    async def resetar_conversa(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        memory = _memory_for(character, ctx)
+        try:
+            text = await asyncio.to_thread(
+                reset_conversation, memory, _counts(ctx, character),
+                str(interaction.user.id), character,
+            )
+        except Exception as error:
+            print(f"[SLASH] {character} reset falhou: {type(error).__name__}")
+            text = "Não consegui limpar o histórico agora. Suas memórias permanentes não foram alteradas."
+        await interaction.followup.send(text, ephemeral=True)
+
+    async def limpar_memoria(interaction: discord.Interaction):
+        text = start_memory_clear(
+            _pending_clears(ctx, character), str(interaction.user.id), character
+        )
+        await interaction.response.send_message(text, ephemeral=True)
+
+    async def confirmar_limpeza(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            text = await asyncio.to_thread(
+                confirm_memory_clear,
+                _pending_clears(ctx, character), str(interaction.user.id), character,
+                _memory_for(character, ctx), ctx["promises"], _counts(ctx, character),
+                ctx.get("clear_shared_user_contributions"),
+            )
+        except Exception as error:
+            print(f"[SLASH] {character} limpeza falhou: {type(error).__name__}")
+            text = "Não consegui concluir a limpeza agora. Tente novamente mais tarde."
+        await interaction.followup.send(text, ephemeral=True)
+
+    async def cancelar_limpeza(interaction: discord.Interaction):
+        text = cancel_memory_clear(
+            _pending_clears(ctx, character), str(interaction.user.id), character
+        )
+        await interaction.response.send_message(text, ephemeral=True)
+
+    async def sem_mencoes(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            text = await asyncio.to_thread(
+                set_mentions, _memory_for(character, ctx), str(interaction.user.id),
+                character, False,
+            )
+        except Exception:
+            text = "Não consegui salvar essa preferência agora."
+        await interaction.followup.send(text, ephemeral=True)
+
+    async def aceitar_mencoes(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            text = await asyncio.to_thread(
+                set_mentions, _memory_for(character, ctx), str(interaction.user.id),
+                character, True,
+            )
+        except Exception:
+            text = "Não consegui salvar essa preferência agora."
+        await interaction.followup.send(text, ephemeral=True)
+
+    async def minhas_promessas(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            text = await asyncio.to_thread(
+                list_promises, ctx["promises"], character, str(interaction.user.id)
+            )
+        except Exception as error:
+            print(f"[SLASH] promessas {character}: {type(error).__name__}")
+            text = "Não consegui consultar suas promessas agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def perfil(interaction: discord.Interaction, membro: discord.Member | None = None):
+        await interaction.response.defer(ephemeral=True)
+        target = membro or interaction.user
+        from admin_memory_panel import _user_display, _apply_avatar
+        try:
+            text = await asyncio.to_thread(
+                _profile_text, character, str(target.id), _memory_for(character, ctx)
+            )
+        except Exception as error:
+            print(f"[SLASH] perfil {character}: {type(error).__name__}")
+            text = "Não consegui montar o perfil agora."
+        embed = discord.Embed(
+            title=f"O que a {label} lembra",
+            description=text[:3800],
+            color=discord.Color.from_rgb(142, 110, 190),
+        )
+        embed.set_author(name=_user_display(target, str(target.id))[:250])
+        _apply_avatar(embed, target)
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    return {
+        "resetar_conversa": resetar_conversa,
+        "limpar_memoria": limpar_memoria,
+        "confirmar_limpeza": confirmar_limpeza,
+        "cancelar_limpeza": cancelar_limpeza,
+        "sem_mencoes": sem_mencoes,
+        "aceitar_mencoes": aceitar_mencoes,
+        "minhas_promessas": minhas_promessas,
+        "perfil": perfil,
+    }
+
+
+def _profile_text(character: str, user_id: str, memory_module) -> str:
+    """Resumo do que a personagem lembra de alguém, para o /perfil."""
+    relationship = memory_module.get_relationship(user_id) or {}
+    memories = memory_module.get_emotional_memories_layered(character, user_id) or []
+    threads = memory_module.get_open_threads(character, user_id, 5) or []
+    consequences = memory_module.get_lasting_consequences(character, user_id, 5) or []
+    user_memory = memory_module.get_user_memory(user_id) or ""
+
+    lines = [
+        f"Confiança `{relationship.get('trust_score', 50)}` · "
+        f"Afinidade `{relationship.get('affinity_score', 50)}` · "
+        f"Irritação `{relationship.get('irritation_score', 0)}` · "
+        f"{relationship.get('interaction_count', 0)} interação(ões)"
+    ]
+    if user_memory:
+        lines.append(f"\n**Memória pessoal:** {str(user_memory)[:300]}")
+    if memories:
+        lines.append("\n**Marcas emocionais:**")
+        for row in memories[:5]:
+            when = str(row.get("created_at") or "")[:10]
+            lines.append(f"- {when} · {row.get('kind')} ({row.get('intensity')}): "
+                         f"{str(row.get('summary') or '')[:120]}")
+    if consequences:
+        lines.append("\n**Consequências duradouras:**")
+        for row in consequences[:5]:
+            lines.append(f"- {str(row.get('consequence') or '')[:150]}")
+    if threads:
+        lines.append("\n**Assuntos em andamento:**")
+        for row in threads[:5]:
+            lines.append(f"- {str(row.get('topic') or '')[:140]}")
+    if len(lines) == 1:
+        lines.append("\n_Nada registrado sobre esta pessoa ainda._")
+    return "\n".join(lines)
+
+
+DESCRIPTIONS = {
+    "resetar_conversa": "Apaga o histórico recente, mantendo memórias permanentes e relação",
+    "limpar_memoria": "Inicia a limpeza de tudo o que a personagem sabe sobre você",
+    "confirmar_limpeza": "Confirma a limpeza iniciada (vale por 2 minutos)",
+    "cancelar_limpeza": "Cancela uma limpeza aguardando confirmação",
+    "sem_mencoes": "Impede que a personagem marque você para puxar conversa",
+    "aceitar_mencoes": "Permite que a personagem volte a marcar você",
+    "minhas_promessas": "Mostra as promessas que a personagem acompanha para você",
+    "perfil": "Mostra o que a personagem lembra de um membro",
+}
+
+
+def register_character_commands(tree: discord.app_commands.CommandTree,
+                                character: str, ctx: dict) -> None:
+    """Registra os oito comandos de uma personagem na árvore dela."""
+    callbacks = _build_character_commands(character, ctx)
+    label = _label(character)
+
+    for name, callback in callbacks.items():
+        description = DESCRIPTIONS[name]
+        if name == "perfil":
+            tree.command(name=name, description=description)(callback)
+        else:
+            tree.command(name=name, description=description)(callback)
+
+    print(f"[SLASH] {len(callbacks)} comandos registrados para {label}.")
+
+
+def register_admin_commands(tree: discord.app_commands.CommandTree, ctx: dict) -> None:
+    """Comandos de administração: só quem está em ADMIN_USER_IDS."""
+
+    def owner_only():
+        async def predicate(interaction: discord.Interaction) -> bool:
+            if is_admin_user(interaction.user):
+                return True
+            await interaction.response.send_message(
+                "Este comando é exclusivo do proprietário do bot.", ephemeral=True
+            )
+            return False
+        return discord.app_commands.check(predicate)
+
+    @tree.command(name="admin_relacoes",
+                  description="[Dono] Confiança, afinidade e irritação de um membro")
+    @owner_only()
+    async def admin_relacoes(interaction: discord.Interaction,
+                             membro: discord.Member | None = None):
+        await interaction.response.defer(ephemeral=True)
+        target = membro or interaction.user
+        name = getattr(target, "display_name", str(target.id))
+        try:
+            text = await asyncio.to_thread(
+                relationship_report,
+                ctx["memory"], ctx["memory_ram"], str(target.id), name,
+                ctx.get("memory_beatrice"),
+            )
+        except Exception as error:
+            print(f"[SLASH] admin_relacoes: {type(error).__name__}")
+            text = "Não consegui consultar os relacionamentos agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    @tree.command(name="admin_ajustar_relacao",
+                  description="[Dono] Soma um valor a confiança, afinidade ou irritação")
+    @owner_only()
+    @discord.app_commands.describe(
+        personagem="Qual personagem",
+        membro="De quem é a relação",
+        atributo="O que ajustar",
+        valor="Valor com sinal, como +15 ou -10",
+    )
+    @discord.app_commands.choices(
+        personagem=[
+            discord.app_commands.Choice(name="Rem", value="rem"),
+            discord.app_commands.Choice(name="Ram", value="ram"),
+            discord.app_commands.Choice(name="Beatrice", value="beatrice"),
+        ],
+        atributo=[
+            discord.app_commands.Choice(name="Confiança", value="trust"),
+            discord.app_commands.Choice(name="Afinidade", value="affinity"),
+            discord.app_commands.Choice(name="Irritação", value="irritation"),
+        ],
+    )
+    async def admin_ajustar_relacao(interaction: discord.Interaction,
+                                    personagem: discord.app_commands.Choice[str],
+                                    membro: discord.Member,
+                                    atributo: discord.app_commands.Choice[str],
+                                    valor: int):
+        await interaction.response.defer(ephemeral=True)
+        memory = _memory_for(personagem.value, ctx)
+        if memory is None:
+            await interaction.followup.send(
+                f"A {_label(personagem.value)} não está ativa.", ephemeral=True
+            )
+            return
+        field = {"trust": "trust_delta", "affinity": "affinity_delta",
+                 "irritation": "irritation_delta"}[atributo.value]
+        try:
+            updated = await asyncio.to_thread(
+                memory.update_relationship, str(membro.id), **{field: int(valor)}
+            )
+            score = {"trust": "trust_score", "affinity": "affinity_score",
+                     "irritation": "irritation_score"}[atributo.value]
+            text = (f"**{_label(personagem.value)}** → **{_display(membro)}**\n"
+                    f"{atributo.name}: `{updated.get(score)}` ({valor:+d})")
+        except Exception as error:
+            print(f"[SLASH] admin_ajustar_relacao: {type(error).__name__}")
+            text = "Não consegui salvar o ajuste agora."
+        await interaction.followup.send(text, ephemeral=True)
+
+    @tree.command(name="admin_painel",
+                  description="[Dono] Abre o painel administrativo de memórias")
+    @owner_only()
+    async def admin_painel(interaction: discord.Interaction):
+        try:
+            from admin_memory_panel import create_admin_memory_panel
+            embed, view = create_admin_memory_panel(
+                interaction.user.id, ctx["memory_ram"], interaction.user
+            )
+            await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        except Exception as error:
+            print(f"[SLASH] admin_painel: {type(error).__name__}")
+            await interaction.response.send_message(
+                "Não consegui abrir o painel agora.", ephemeral=True
+            )
+
+    @tree.command(name="admin_esquecer_membro",
+                  description="[Dono] Apaga tudo o que as personagens sabem de um membro")
+    @owner_only()
+    async def admin_esquecer_membro(interaction: discord.Interaction,
+                                    membro: discord.Member,
+                                    confirmar: bool):
+        if not confirmar:
+            await interaction.response.send_message(
+                "Nada foi apagado. Rode de novo com `confirmar: True` se for isso mesmo.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.defer(ephemeral=True)
+        erased = []
+        for key, memory in (("rem", ctx.get("memory")), ("ram", ctx.get("memory_ram")),
+                            ("beatrice", ctx.get("memory_beatrice"))):
+            if memory is None:
+                continue
+            try:
+                await asyncio.to_thread(memory.clear_user_data, str(membro.id))
+                erased.append(_label(key))
+            except Exception as error:
+                print(f"[SLASH] esquecer {key}: {type(error).__name__}")
+        await interaction.followup.send(
+            f"Apagado o que {', '.join(erased) or 'nenhuma personagem'} sabia sobre "
+            f"**{_display(membro)}**.",
+            ephemeral=True,
+        )
+
+    @tree.command(name="admin_status",
+                  description="[Dono] Latência, cache e contagem de memórias")
+    @owner_only()
+    async def admin_status(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        lines = [f"**Latência:** `{round(interaction.client.latency * 1000)} ms`"]
+        try:
+            from context_cache import context_cache
+            stats = context_cache.stats()
+            lines.append(f"**Cache:** `{stats['hits']}` acertos / `{stats['misses']}` erros "
+                         f"(`{stats['size']}` entradas)")
+        except Exception:
+            pass
+        for key, memory in (("Rem", ctx.get("memory")), ("Ram", ctx.get("memory_ram")),
+                            ("Beatrice", ctx.get("memory_beatrice"))):
+            if memory is None:
+                continue
+            try:
+                count = await asyncio.to_thread(memory.count_rows)
+                lines.append(f"**{key}:** `{count}` linhas de memória")
+            except Exception:
+                lines.append(f"**{key}:** indisponível")
+        await interaction.followup.send("\n".join(lines), ephemeral=True)
