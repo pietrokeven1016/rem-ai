@@ -8,6 +8,7 @@ O esquema do banco agora está versionado aqui. Antes, o README mandava executar
 | `schema.sql` | Projeto **novo**, do zero. Cria as 12 tabelas, a view, os triggers e as políticas de segurança. |
 | `migracao_v7.sql` | Projeto **já existente**. Aditivo: cria as tabelas de promessas e diários, garante as colunas novas e adiciona as restrições de intervalo. Não apaga nada. |
 | `seguranca_opcional.sql` | Opcional, para bancos antigos. Revoga o acesso de `anon`/`authenticated` a tudo. Leia o aviso dentro do arquivo antes. |
+| `remover_rem_shared_memory.sql` | Opcional. Apaga a tabela `rem_shared_memory`, que o código não usa mais. Confira o conteúdo antes: não tem rollback. |
 
 Todos são idempotentes: podem ser executados mais de uma vez sem erro.
 
@@ -24,7 +25,6 @@ Todos são idempotentes: podem ser executados mais de uma vez sem erro.
 | `conversation_history` | Rem | Histórico curto (máx. 60 registros por usuário) |
 | `user_memory` | Rem | Resumo de longo prazo por usuário |
 | `user_relationships` | Rem | Confiança, afinidade, irritação, pings |
-| `rem_shared_memory` | Rem | Memória compartilhada auxiliar |
 | `rem_private_diary` | Rem | Diário privado (1 entrada por dia) |
 | `social_memory` | Rem | Relatos sociais atribuídos (não verificados) |
 | `ram_conversation_history` | Ram | Histórico curto |

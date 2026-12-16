@@ -16,7 +16,6 @@ _store = CharacterMemory(
     ping_timestamp_column="last_rem_ping_at",
     ping_opt_out_column="rem_ping_opt_out",
     max_history=MAX_HISTORY,
-    extra_clear_tables=("rem_shared_memory",),
 )
 
 def _delegate(method_name):
@@ -45,29 +44,3 @@ set_rem_ping_opt_out = _delegate("set_ping_opt_out")
 save_social_claim = _delegate("save_social_claim")
 get_social_memory_about_user = _delegate("get_social_memory_about_user")
 get_social_claims_made_by_user = _delegate("get_social_claims_made_by_user")
-
-
-def _now_iso():
-    return _store.now_iso()
-
-
-def get_shared_rem_memory(limit=80):
-    result = (
-        supabase.table("rem_shared_memory")
-        .select("memory_key, memory_value, source_user_id, updated_at")
-        .order("updated_at", desc=True).limit(limit).execute()
-    )
-    return result.data or []
-
-
-def save_shared_rem_memory(memory_key, memory_value, source_user_id=None):
-    key = str(memory_key or "").strip()[:100]
-    value = str(memory_value or "").strip()[:700]
-    if not key or not value:
-        return
-    supabase.table("rem_shared_memory").upsert({
-        "memory_key": key,
-        "memory_value": value,
-        "source_user_id": str(source_user_id) if source_user_id else None,
-        "updated_at": _now_iso(),
-    }, on_conflict="memory_key").execute()

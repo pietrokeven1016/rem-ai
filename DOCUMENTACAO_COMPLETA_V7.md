@@ -453,16 +453,20 @@ Relatos sociais associados à memória da Rem:
 
 Tabela equivalente, separada para a Ram.
 
-### `rem_shared_memory`
+### `rem_shared_memory` — removida
 
-Memória compartilhada/auxiliar da Rem:
+Tabela descontinuada. Não era lida nem escrita por nenhum fluxo do bot: as
+funções `get_shared_rem_memory` e `save_shared_rem_memory` de `memory.py` não
+tinham chamador. A memória compartilhada de verdade é `sisters_shared_memory`,
+usada para recados entre as irmãs, episódios verificados e as lembranças do
+`/painel`.
 
-- `memory_key` — chave primária.
-- `memory_value`.
-- `source_user_id`.
-- `updated_at`.
+A tabela ainda pode existir no Supabase de produção. Para removê-la, depois de
+confirmar que nada mais a usa:
 
-O código pode recuperar chaves prefixadas `verified:` e `canon:` como base para informações explicitamente autorizadas/confirmadas.
+```sql
+drop table if exists public.rem_shared_memory;
+```
 
 ### `sisters_shared_memory`
 

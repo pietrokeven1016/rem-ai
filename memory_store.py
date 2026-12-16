@@ -21,7 +21,6 @@ class CharacterMemory:
         ping_timestamp_column: str,
         ping_opt_out_column: str,
         max_history: int = 60,
-        extra_clear_tables: tuple[str, ...] = (),
     ):
         self.client = client
         self.history_table = history_table
@@ -31,7 +30,6 @@ class CharacterMemory:
         self.ping_timestamp_column = ping_timestamp_column
         self.ping_opt_out_column = ping_opt_out_column
         self.max_history = max(12, int(max_history))
-        self.extra_clear_tables = tuple(extra_clear_tables)
 
     @staticmethod
     def now_iso() -> str:
@@ -128,8 +126,6 @@ class CharacterMemory:
         self.client.table(self.social_memory_table).delete().eq(
             "subject_user_id", user_id
         ).execute()
-        for table in self.extra_clear_tables:
-            self.client.table(table).delete().eq("source_user_id", user_id).execute()
 
     def get_relationship(self, user_id):
         user_id = str(user_id)

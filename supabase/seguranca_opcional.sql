@@ -21,7 +21,7 @@ declare
 begin
     foreach t in array array[
         'conversation_history', 'user_memory', 'user_relationships',
-        'rem_shared_memory', 'rem_private_diary', 'social_memory',
+        'rem_private_diary', 'social_memory',
         'ram_conversation_history', 'ram_user_memory', 'ram_user_relationships',
         'ram_social_memory', 'ram_private_diary', 'sisters_shared_memory',
         'character_promises'

@@ -5,6 +5,9 @@
 -- Reconstruído a partir do código e das tabelas existentes no projeto
 -- Supabase "rem-memory" (12 tabelas em 16/12/2026).
 --
+-- `rem_shared_memory` foi removida: não era lida nem escrita por nenhum fluxo
+-- do bot. A memória compartilhada de verdade é `sisters_shared_memory`.
+--
 -- Como usar:
 --   * Projeto novo, do zero  -> execute este arquivo inteiro.
 --   * Projeto já existente   -> execute só `migracao_v7.sql` (aditivo).
@@ -82,13 +85,6 @@ create table if not exists public.user_relationships (
     last_rem_ping_at     timestamptz,
     rem_ping_opt_out     boolean     not null default false,
     updated_at           timestamptz not null default now()
-);
-
-create table if not exists public.rem_shared_memory (
-    memory_key      text        primary key,
-    memory_value    text        not null,
-    source_user_id  text,
-    updated_at      timestamptz not null default now()
 );
 
 create table if not exists public.rem_private_diary (
@@ -250,7 +246,6 @@ select public.apply_updated_at_trigger('user_memory');
 select public.apply_updated_at_trigger('ram_user_memory');
 select public.apply_updated_at_trigger('user_relationships');
 select public.apply_updated_at_trigger('ram_user_relationships');
-select public.apply_updated_at_trigger('rem_shared_memory');
 select public.apply_updated_at_trigger('sisters_shared_memory');
 select public.apply_updated_at_trigger('character_promises');
 
@@ -266,7 +261,6 @@ select public.apply_updated_at_trigger('character_promises');
 alter table public.conversation_history      enable row level security;
 alter table public.user_memory               enable row level security;
 alter table public.user_relationships        enable row level security;
-alter table public.rem_shared_memory         enable row level security;
 alter table public.rem_private_diary         enable row level security;
 alter table public.social_memory             enable row level security;
 alter table public.ram_conversation_history  enable row level security;
@@ -285,7 +279,7 @@ declare
 begin
     foreach t in array array[
         'conversation_history', 'user_memory', 'user_relationships',
-        'rem_shared_memory', 'rem_private_diary', 'social_memory',
+        'rem_private_diary', 'social_memory',
         'ram_conversation_history', 'ram_user_memory', 'ram_user_relationships',
         'ram_social_memory', 'ram_private_diary', 'sisters_shared_memory',
         'character_promises'

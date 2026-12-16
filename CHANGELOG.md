@@ -112,3 +112,16 @@ listadas no fim.
   `nodeids` (artefatos de pytest/ferramentas) e `README (1).md` (duplicata
   desatualizada).
 - Documentos de auditoria e diagnóstico movidos para `docs/`.
+
+## Remoção de código morto
+
+- Removidas `get_shared_rem_memory` e `save_shared_rem_memory` de `memory.py`:
+  nenhuma tinha chamador no projeto.
+- Removida a tabela `rem_shared_memory` do `schema.sql`, do
+  `seguranca_opcional.sql` e da documentação. A memória compartilhada em uso é
+  `sisters_shared_memory`.
+- Removido o parâmetro `extra_clear_tables` de `CharacterMemory`, que existia
+  só para limpar essa tabela no `clear_user_data`.
+- Criado `supabase/remover_rem_shared_memory.sql` para quem quiser apagar a
+  tabela no banco de produção (opcional e sem rollback; o script explica como
+  conferir o conteúdo antes).
