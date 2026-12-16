@@ -215,6 +215,48 @@ async def daily_diary_loop(character, client):
         await asyncio.sleep(DIARY_CHECK_INTERVAL)
 
 
+BIRTHDAY_CHECK_INTERVAL = 3600
+birthday_greeted = set()
+
+
+async def birthday_loop(character, client):
+    """Uma vez por dia, avisa no canal quem está de aniversário."""
+    await client.wait_until_ready()
+    await asyncio.sleep(20)
+    while not client.is_closed():
+        try:
+            now = presence_mood.local_now()
+            today = now.date()
+            marker = (str(character).casefold(), today.isoformat())
+            if marker not in birthday_greeted:
+                store = memory_ram if str(character).casefold() == "ram" else memory
+                rows = await asyncio.to_thread(
+                    store.get_birthdays_today, today.month, today.day
+                )
+                if rows:
+                    channel = _find_character_channel(client, CHANNEL_NAME)
+                    if channel is not None:
+                        label = "Ram" if str(character).casefold() == "ram" else "Rem"
+                        for row in rows[:5]:
+                            name = str(row.get("display_name") or "alguém")[:40]
+                            user_id = str(row.get("user_id") or "")
+                            mention = f"<@{user_id}>" if user_id.isdigit() else name
+                            await channel.send(
+                                f"{mention} hoje é o seu aniversário, e eu lembrei. "
+                                f"Feliz aniversário. — {label}",
+                                allowed_mentions=discord.AllowedMentions(
+                                    users=True, roles=False, everyone=False
+                                ),
+                            )
+                        print(f"[ANIVERSÁRIO] {label}: {len(rows)} aviso(s) enviado(s).")
+                birthday_greeted.add(marker)
+                if len(birthday_greeted) > 30:
+                    birthday_greeted.clear()
+        except Exception as error:
+            print(f"[ANIVERSÁRIO] Falha em {character}: {type(error).__name__}: {str(error)[:180]}")
+        await asyncio.sleep(BIRTHDAY_CHECK_INTERVAL)
+
+
 def _background_task_finished(name, task):
     """Consome exceções de tarefas para que falhas não fiquem silenciosas."""
     if task.cancelled():
@@ -1628,6 +1670,7 @@ async def on_ready():
         social_ping_task = asyncio.create_task(spontaneous_ping_loop())
     start_background_task("presence_rem", presence_mood.presence_loop(bot, "rem"))
     start_background_task("diary_rem", daily_diary_loop("rem", bot))
+    start_background_task("birthday_rem", birthday_loop("rem", bot))
     start_background_task("promise_followups", promise_followup_loop())
 
 
@@ -1964,6 +2007,7 @@ async def on_ready():
         social_ping_task = asyncio.create_task(spontaneous_ping_loop())
     start_background_task("presence_ram", presence_mood.presence_loop(ram_bot, "ram"))
     start_background_task("diary_ram", daily_diary_loop("ram", ram_bot))
+    start_background_task("birthday_ram", birthday_loop("ram", ram_bot))
     start_background_task("promise_followups", promise_followup_loop())
 
 
