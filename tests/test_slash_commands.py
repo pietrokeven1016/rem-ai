@@ -407,3 +407,57 @@ def test_memory_select_includes_birthday_columns():
     source = inspect.getsource(memory_store.CharacterMemory.get_relationship)
     assert "birthday_month" in source
     assert "birthday_day" in source
+
+
+# ---------------------------------------------------------------------
+# Visibilidade dos comandos
+# ---------------------------------------------------------------------
+
+PRIVATE_COMMANDS = {
+    "resetar_conversa", "limpar_memoria", "confirmar_limpeza",
+    "cancelar_limpeza", "sem_mencoes", "aceitar_mencoes",
+}
+
+
+def _command_bodies():
+    import inspect
+    import re
+    source = inspect.getsource(slash._build_character_commands)
+    partes = re.split(r"(?m)^    async def (\w+)\(", source)
+    bodies = {}
+    for index in range(1, len(partes) - 1, 2):
+        bodies[partes[index]] = partes[index + 1]
+    return bodies
+
+
+def test_public_commands_are_not_ephemeral():
+    """Comandos de consulta devem responder no canal, visíveis para todos."""
+    for name, body in _command_bodies().items():
+        if name in PRIVATE_COMMANDS:
+            continue
+        assert "ephemeral=True" not in body, (
+            f"/{name} deveria ser público, mas responde só ao autor"
+        )
+
+
+def test_private_commands_stay_ephemeral():
+    for name, body in _command_bodies().items():
+        if name not in PRIVATE_COMMANDS:
+            continue
+        assert "ephemeral=True" in body, (
+            f"/{name} mexe em dados e deveria continuar privado"
+        )
+
+
+def test_admin_commands_stay_ephemeral():
+    import inspect
+    source = inspect.getsource(slash.register_admin_commands)
+    assert source.count("ephemeral=True") >= 5
+
+
+def test_relationship_public_plural():
+    import interactions as it
+    one = it.relationship_public("rem", {"interaction_count": 1}, "neutras", "Lucas")
+    assert "1 conversa até agora" in one
+    many = it.relationship_public("rem", {"interaction_count": 14}, "neutras", "Lucas")
+    assert "14 conversas até agora" in many

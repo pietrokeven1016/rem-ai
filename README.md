@@ -112,6 +112,12 @@ cada 10 minutos por pessoa, `/carta` a cada 30 minutos.
 conversas. Os números de confiança, afinidade e irritação só aparecem no
 `/admin_relacoes`.
 
+**Quem vê o quê:** todos os comandos de consulta respondem **no canal**, visíveis
+para qualquer membro — inclusive `/relacao`, que aceita o membro que você quiser.
+Ficam privados apenas os que mexem em configuração ou apagam dados
+(`/resetar_conversa`, `/limpar_memoria`, `/confirmar_limpeza`, `/cancelar_limpeza`,
+`/sem_mencoes`, `/aceitar_mencoes`) e os de administração.
+
 **Somente administração:**
 
 | Comando | O que faz |

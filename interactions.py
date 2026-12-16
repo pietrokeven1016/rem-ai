@@ -49,7 +49,8 @@ def relationship_public(character: str, relationship: dict, band: str,
     interactions = int(relationship.get("interaction_count") or 0)
     line = f"{emoji} **{label} e {target_name}**: {text}"
     if interactions:
-        line += f"\n_{interactions} conversa(s) até agora._"
+        plural = "conversa" if interactions == 1 else "conversas"
+        line += f"\n_{interactions} {plural} até agora._"
     if viewer_name:
         line += f"\n_Consultado por {viewer_name}._"
     return line

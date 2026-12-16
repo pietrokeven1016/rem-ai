@@ -308,7 +308,7 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         await interaction.followup.send(text, ephemeral=True)
 
     async def minhas_promessas(interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         try:
             text = await asyncio.to_thread(
                 list_promises, ctx["promises"], character, str(interaction.user.id)
@@ -316,10 +316,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         except Exception as error:
             print(f"[SLASH] promessas {character}: {type(error).__name__}")
             text = "Não consegui consultar suas promessas agora."
-        await interaction.followup.send(text[:1900], ephemeral=True)
+        await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def perfil(interaction: discord.Interaction, membro: discord.Member | None = None):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         target = membro or interaction.user
         from admin_memory_panel import _user_display, _apply_avatar
         try:
@@ -336,10 +336,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         )
         embed.set_author(name=_user_display(target, str(target.id))[:250])
         _apply_avatar(embed, target)
-        await interaction.followup.send(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=embed, ephemeral=False)
 
     async def diario(interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         from datetime import date, timedelta
         try:
             import diary
@@ -356,10 +356,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         else:
             text = (f"**Diário da {label} — {str(row.get('entry_date'))[:10]}**\n\n"
                     f"{str(row.get('entry_text') or '')[:3500]}")
-        await interaction.followup.send(text[:3900], ephemeral=True)
+        await interaction.followup.send(text[:3900], ephemeral=False)
 
     async def humor(interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         try:
             import presence_mood
             ambient = await asyncio.to_thread(presence_mood.character_ambient, character)
@@ -367,10 +367,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         except Exception as error:
             print(f"[SLASH] humor {character}: {type(error).__name__}")
             text = f"Não consegui consultar o estado da {label} agora."
-        await interaction.followup.send(text[:1900], ephemeral=True)
+        await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def relacao(interaction: discord.Interaction, membro: discord.Member | None = None):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         target = membro or interaction.user
         try:
             import relationship_engine
@@ -389,10 +389,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         except Exception as error:
             print(f"[SLASH] relacao {character}: {type(error).__name__}")
             text = "Não consegui consultar a relação agora."
-        await interaction.followup.send(text[:1900], ephemeral=True)
+        await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def consequencias(interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         try:
             rows = await asyncio.to_thread(
                 _memory_for(character, ctx).get_lasting_consequences,
@@ -402,10 +402,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         except Exception as error:
             print(f"[SLASH] consequencias {character}: {type(error).__name__}")
             text = "Não consegui consultar agora."
-        await interaction.followup.send(text[:1900], ephemeral=True)
+        await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def assuntos(interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         try:
             rows = await asyncio.to_thread(
                 _memory_for(character, ctx).get_open_threads,
@@ -415,10 +415,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         except Exception as error:
             print(f"[SLASH] assuntos {character}: {type(error).__name__}")
             text = "Não consegui consultar agora."
-        await interaction.followup.send(text[:1900], ephemeral=True)
+        await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def timeline(interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         memory = _memory_for(character, ctx)
         user_id = str(interaction.user.id)
         try:
@@ -432,20 +432,20 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         except Exception as error:
             print(f"[SLASH] timeline {character}: {type(error).__name__}")
             text = "Não consegui montar a linha do tempo agora."
-        await interaction.followup.send(text[:1900], ephemeral=True)
+        await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def ranking(interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         try:
             rows = await asyncio.to_thread(_memory_for(character, ctx).get_ranking, 10)
             text = interactions.ranking_report(character, rows)
         except Exception as error:
             print(f"[SLASH] ranking {character}: {type(error).__name__}")
             text = "Não consegui montar o ranking agora."
-        await interaction.followup.send(text[:1900], ephemeral=True)
+        await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def aniversario(interaction: discord.Interaction, data: str | None = None):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         memory = _memory_for(character, ctx)
         user_id = str(interaction.user.id)
         if not data:
@@ -457,12 +457,12 @@ def _build_character_commands(character: str, ctx: dict) -> list:
                 )
             except Exception:
                 text = "Não consegui consultar seu aniversário agora."
-            await interaction.followup.send(text, ephemeral=True)
+            await interaction.followup.send(text, ephemeral=False)
             return
         parsed = interactions.parse_birthday(data)
         if not parsed:
             await interaction.followup.send(
-                "Não entendi a data. Use `DD/MM`, como `25/12`.", ephemeral=True
+                "Não entendi a data. Use `DD/MM`, como `25/12`.", ephemeral=False
             )
             return
         month, day = parsed
@@ -486,10 +486,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         except Exception as error:
             print(f"[SLASH] aniversario {character}: {type(error).__name__}")
             text = "Não consegui salvar seu aniversário agora."
-        await interaction.followup.send(text, ephemeral=True)
+        await interaction.followup.send(text, ephemeral=False)
 
     async def presente(interaction: discord.Interaction, item: str):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         memory = _memory_for(character, ctx)
         user_id = str(interaction.user.id)
         try:
@@ -498,17 +498,17 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         except Exception as error:
             print(f"[SLASH] presente {character}: {type(error).__name__}")
             text = "Não consegui registrar o presente agora."
-        await interaction.followup.send(text[:1900], ephemeral=True)
+        await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def aposta(interaction: discord.Interaction, pergunta: str):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         text = await _run_ai_command(interaction, ctx, character, "aposta", pergunta)
-        await interaction.followup.send(text[:1900], ephemeral=True)
+        await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def carta(interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         text = await _run_ai_command(interaction, ctx, character, "carta", "")
-        await interaction.followup.send(text[:1900], ephemeral=True)
+        await interaction.followup.send(text[:1900], ephemeral=False)
 
     return {
         "resetar_conversa": resetar_conversa,
