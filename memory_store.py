@@ -439,8 +439,8 @@ class CharacterMemory:
                               summary, intensity=1, channel_id=None,
                               source_text=None):
         character = str(character or "").casefold()
-        if character not in {"rem", "ram"}:
-            raise ValueError("Personagem precisa ser 'rem' ou 'ram'.")
+        if character not in {"rem", "ram", "echidna"}:
+            raise ValueError("Personagem precisa ser 'rem', 'ram' ou 'echidna'.")
         summary = str(summary or "").strip()[:500]
         if not summary:
             return None
@@ -512,8 +512,8 @@ class CharacterMemory:
     def add_lasting_consequence(self, character, user_id, user_name,
                                 consequence, cause=None):
         character = str(character or "").casefold()
-        if character not in {"rem", "ram"}:
-            raise ValueError("Personagem precisa ser 'rem' ou 'ram'.")
+        if character not in {"rem", "ram", "echidna"}:
+            raise ValueError("Personagem precisa ser 'rem', 'ram' ou 'echidna'.")
         consequence = str(consequence or "").strip()[:500]
         if not consequence:
             return None
@@ -555,8 +555,8 @@ class CharacterMemory:
     def open_thread(self, character, user_id, user_name, topic,
                     detail=None, channel_id=None):
         character = str(character or "").casefold()
-        if character not in {"rem", "ram"}:
-            raise ValueError("Personagem precisa ser 'rem' ou 'ram'.")
+        if character not in {"rem", "ram", "echidna"}:
+            raise ValueError("Personagem precisa ser 'rem', 'ram' ou 'echidna'.")
         topic = str(topic or "").strip()[:200]
         if not topic:
             return None

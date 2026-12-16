@@ -1,0 +1,169 @@
+"""Testes da Echidna: voz, limites de conhecimento, spoiler e integração."""
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+os.environ.setdefault("SUPABASE_URL", "https://example.supabase.co")
+os.environ.setdefault("SUPABASE_SECRET_KEY", "test-key")
+
+import character_voice as cv
+import interactions
+import presence_mood
+import routing
+
+
+# ---------------------------------------------------------------------------
+# Voz
+# ---------------------------------------------------------------------------
+
+def test_personality_exists_and_has_no_sister_rules():
+    prompt = cv.character_personality("echidna")
+    assert "Echidna" in prompt
+    assert "Bruxa da Ganância" in prompt
+    # Ela não é irmã de ninguém: as regras das gêmeas não podem vazar.
+    assert "Nee-sama" not in prompt
+    assert "sua irmã" not in prompt.casefold()
+
+
+def test_personality_forbids_third_person_and_catchphrases():
+    prompt = cv.character_personality("echidna").casefold()
+    assert "nunca na terceira pessoa" in prompt
+    assert "não tem bordão" in prompt or "nao tem bordao" in prompt
+    assert "kashira" in prompt  # citado como proibição
+
+
+def test_personality_does_not_use_common_identity_rules():
+    """As regras comuns falam de Subaru e das irmãs; a Echidna não entra nelas."""
+    prompt = cv.character_personality("echidna")
+    assert "Rem chama a irmã de" not in prompt
+    assert "O membro do Discord não é Subaru" not in prompt
+
+
+def test_voice_guide_mentions_curiosity_and_no_catchphrase():
+    guide = cv.ECHIDNA_VOICE_GUIDE.casefold()
+    assert "curiosidade" in guide
+    assert "bordão" in guide or "bordao" in guide
+
+
+# ---------------------------------------------------------------------------
+# Conhecimento e spoiler
+# ---------------------------------------------------------------------------
+
+def test_knowledge_block_injected_on_lore_question():
+    block = cv.echidna_knowledge_context("o que você sabe sobre as bruxas do pecado?")
+    assert block
+    assert "Satella" in block
+    assert "Minerva" in block
+
+
+def test_knowledge_block_absent_on_small_talk():
+    assert cv.echidna_knowledge_context("oi, tudo bem?") == ""
+
+
+def test_knowledge_limits_to_arc_four():
+    block = cv.ECHIDNA_KNOWLEDGE.casefold()
+    assert "arco 4" in block
+    assert "nada depois do fim do arco 4" in block
+
+
+def test_authority_over_world_knowledge():
+    """Ela precisa saber de muita coisa: os seis atributos e as sete bruxas."""
+    block = cv.ECHIDNA_KNOWLEDGE
+    for attribute in ("fogo", "vento", "água", "terra", "yin", "yang"):
+        assert attribute in block
+    for witch in ("Satella", "Minerva", "Sekhmet", "Daphne", "Typhon", "Carmilla"):
+        assert witch in block
+
+
+def test_spoiler_guard_triggers_on_arc_four_material():
+    assert cv.echidna_spoiler_guard("como você morreu?")
+    assert cv.echidna_spoiler_guard("me conta do santuário")
+    assert cv.echidna_spoiler_guard("o que acontece com a beatrice?")
+
+
+def test_spoiler_guard_silent_on_safe_topics():
+    assert cv.echidna_spoiler_guard("qual seu chá favorito?") == ""
+    assert cv.echidna_spoiler_guard("bom dia") == ""
+
+
+def test_spoiler_guard_asks_before_revealing():
+    guard = " ".join(cv.echidna_spoiler_guard("me conta do santuário").casefold().split())
+    assert "pergunte se a pessoa quer mesmo saber" in guard
+
+
+# ---------------------------------------------------------------------------
+# Vocativo e roteamento
+# ---------------------------------------------------------------------------
+
+def test_strip_own_vocative_removes_echidna_name():
+    assert cv.strip_own_vocative("Echidna, o que você sabe?", "echidna") == "o que você sabe?"
+
+
+def test_routing_recognises_echidna_by_name():
+    assert routing.is_calling_echidna_by_name("Echidna, você está aí?")
+    assert routing.is_calling_echidna_by_name("oi Echidna")
+    assert routing.is_calling_echidna_by_name("boa noite, Echidna")
+
+
+def test_routing_ignores_mid_sentence_reference():
+    assert not routing.is_calling_echidna_by_name("eu estava lendo sobre a Echidna ontem")
+
+
+def test_routing_does_not_confuse_sisters():
+    assert not routing.is_calling_echidna_by_name("Ram, boa noite")
+    assert not routing.is_calling_ram_by_name("Echidna, bom dia")
+
+
+# ---------------------------------------------------------------------------
+# Humor e presença
+# ---------------------------------------------------------------------------
+
+def test_ambient_works_for_echidna():
+    from datetime import datetime
+    data = presence_mood.character_ambient("echidna", datetime(2026, 3, 10, 14, 0))
+    assert data["character"] == "echidna"
+    assert data["activity"]
+    assert "Echidna" in presence_mood.mood_prompt_line("echidna", datetime(2026, 3, 10, 14, 0))
+
+
+def test_ambient_echidna_never_claims_daily_chores():
+    """Ela não cozinha, não limpa, não serve a mansão."""
+    from datetime import datetime
+    for hour in (7, 12, 17, 21, 2):
+        data = presence_mood.character_ambient("echidna", datetime(2026, 3, 10, hour, 0))
+        text = (data["activity"] + " " + data["mood_instruction"]).casefold()
+        assert "mansão" not in text and "mansao" not in text
+
+
+# ---------------------------------------------------------------------------
+# Interações
+# ---------------------------------------------------------------------------
+
+def test_gift_reaction_does_not_thank():
+    text = interactions.gift_reaction("echidna", "lenço").casefold()
+    assert "lenço" in text
+    assert "não agradece" in text
+
+
+def test_gossip_is_observation_not_attack():
+    report = interactions.gossip_report(
+        "echidna", "Fulano", {"interaction_count": 4}, "strained", []
+    )
+    assert "Fulano" in report
+    assert "4 conversas" in report
+    # Nunca expor números de pontuação.
+    assert "irritação" not in report.casefold()
+    assert "confiança" not in report.casefold()
+
+
+def test_gossip_singular_plural():
+    one = interactions.gossip_report("echidna", "A", {"interaction_count": 1}, "new", [])
+    two = interactions.gossip_report("echidna", "B", {"interaction_count": 2}, "new", [])
+    assert "1 conversa" in one
+    assert "2 conversas" in two

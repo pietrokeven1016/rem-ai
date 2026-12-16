@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-CHARACTER_LABELS = {"rem": "Rem", "ram": "Ram", "beatrice": "Beatrice"}
+CHARACTER_LABELS = {"rem": "Rem", "ram": "Ram", "beatrice": "Beatrice", "echidna": "Echidna"}
 
 BAND_LABELS = {
     "hostile": ("hostis", "⛔"),
@@ -224,6 +224,9 @@ def gift_reaction(character: str, item: str) -> str:
     item = str(item or "").strip()[:80] or "alguma coisa"
     if str(character).casefold() == "ram":
         return f"**{label}** olha para o {item}, levanta uma sobrancelha e guarda sem dizer obrigada."
+    if str(character).casefold() == "echidna":
+        return (f"**{label}** examina o {item} dos dois lados antes de aceitar. "
+                "Não agradece — pergunta por que você escolheu justamente isso.")
     if str(character).casefold() == "beatrice":
         return f"**{label}** pega o {item} com as duas mãos, examina e murmura que aceita, eu suponho."
     return f"**{label}** segura o {item} com cuidado, sorri e agradece de um jeito que parece um pouco demais."
@@ -255,6 +258,9 @@ def gossip_report(character: str, target_name: str, relationship: dict | None,
         if str(row.get("summary") or "").strip()
     ][:2]
 
+    if character == "echidna":
+        return _echidna_observation(target_name, band, temas, conversas)
+
     if band in {"close", "friendly"}:
         if character == "ram":
             abertura = f"**{target_name}**? Não é tão insuportável quanto parece."
@@ -277,6 +283,28 @@ def gossip_report(character: str, target_name: str, relationship: dict | None,
         lines.append(f"_{conversas} {plural} com a {label} até agora._")
     if band in {"strained", "hostile"}:
         lines.append("_E é só isso que eu vou dizer._")
+    return "\n".join(lines)
+
+
+def _echidna_observation(target_name: str, band: str, temas, conversas: int) -> str:
+    """A Echidna não fofoca: ela descreve o que observou. Sem números, sem ataque."""
+    if band in {"close", "friendly"}:
+        abertura = (f"**{target_name}**? Já conversei o suficiente para saber que "
+                    "não é um caso entediante.")
+    elif band in {"strained", "hostile"}:
+        abertura = (f"**{target_name}**. Há pessoas que se abrem e pessoas que só "
+                    "reagem. Essa é do segundo tipo.")
+    else:
+        abertura = (f"**{target_name}** ainda é um conjunto de dados incompleto. "
+                    "Não gosto disso.")
+
+    lines = [abertura]
+    if temas:
+        lines.append(f"O que eu registrei: {temas[0][:160]}")
+    if conversas:
+        plural = "conversa" if conversas == 1 else "conversas"
+        lines.append(f"_{conversas} {plural} com a Echidna até agora._")
+    lines.append("_Se você quiser que eu vá além disso, traga mais informação._")
     return "\n".join(lines)
 
 

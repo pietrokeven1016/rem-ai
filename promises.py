@@ -74,7 +74,7 @@ def detect_promise(message: str):
 
 def create_promise(character: str, user_id: str, user_name: str, promise_text: str, due_at: str):
     key = str(character).casefold()
-    if key not in {"rem", "ram"}:
+    if key not in {"rem", "ram", "echidna"}:
         return None
     result = supabase.table("character_promises").insert({
         "character": key,
@@ -187,7 +187,7 @@ def resolve_promises_from_reply(character, user_id, message):
 def get_due_candidates(character: str, limit=20):
     """Retorna promessas vencidas ainda não lembradas, para o agendador espontâneo."""
     key = str(character).casefold()
-    if key not in {"rem", "ram"}:
+    if key not in {"rem", "ram", "echidna"}:
         return []
     now = datetime.now(ZoneInfo("UTC")).isoformat()
     result = (
@@ -216,6 +216,9 @@ def format_followup(character: str, promise_text: str) -> str:
         return f"Você tinha dito que me contaria {detail}. Quando puder, Rem gostaria de saber como foi."
     if key == "ram":
         return f"Você disse que me contaria {detail}. Então, como foi? Ram ainda está esperando a resposta."
+    if key == "echidna":
+        return (f"Você mencionou que me contaria {detail}. Já se passou tempo suficiente "
+                "para eu me perguntar se você realmente ia contar. ...Foi?")
     raise ValueError("Personagem inválida")
 
 
@@ -234,7 +237,8 @@ def list_user_promises(character, user_id, limit=5):
 def build_promise_context(character, rows):
     if not rows:
         return ""
-    name = "Rem" if character.casefold() == "rem" else "Ram"
+    name = {"rem": "Rem", "ram": "Ram", "echidna": "Echidna"}.get(
+        character.casefold(), character.title())
     lines = [f"PROMESSA(S) DO MEMBRO QUE JÁ ESTÁ(ÃO) NO PRAZO — {name}:"]
     for row in rows[:3]:
         lines.append(f"- O membro disse: {str(row.get('promise_text') or '')[:300]}")
@@ -249,7 +253,7 @@ def build_promise_context(character, rows):
 def clear_user_promises(character: str, user_id: str):
     """Remove promessas de um usuário somente para a personagem solicitada."""
     key = str(character).casefold()
-    if key not in {"rem", "ram"}:
+    if key not in {"rem", "ram", "echidna"}:
         return 0
     try:
         result = supabase.table("character_promises").delete().eq("character", key).eq("user_id", str(user_id)).execute()

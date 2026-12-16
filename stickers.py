@@ -11,12 +11,18 @@ STICKER_FAILURE_RETRY_SECONDS = 90
 
 
 class StickerManager:
-    def __init__(self, rem_client, ram_client):
+    def __init__(self, rem_client, ram_client, echidna_client=None):
         self.clients = {"rem": rem_client, "ram": ram_client}
         self.last_sent_at = {"rem": 0.0, "ram": 0.0}
         self.last_failure_at = {"rem": 0.0, "ram": 0.0}
         self.cache = {}
         self.locks = {"rem": asyncio.Lock(), "ram": asyncio.Lock()}
+        # A Echidna é opcional: sem ela, as duas irmãs continuam funcionando.
+        if echidna_client is not None:
+            self.clients["echidna"] = echidna_client
+            self.last_sent_at["echidna"] = 0.0
+            self.last_failure_at["echidna"] = 0.0
+            self.locks["echidna"] = asyncio.Lock()
 
     async def send(self, message, character, requested):
         key = str(character or "").casefold()

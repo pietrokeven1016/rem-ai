@@ -4,10 +4,10 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 
 ## Arquivos principais
 
-- `main.py` — composição e inicialização dos dois bots.
-- `bot_rem.py` / `bot_ram.py` — handlers separados por conta.
+- `main.py` — composição e inicialização dos bots.
+- `bot_rem.py` / `bot_ram.py` / `bot_echidna.py` — handlers separados por conta.
 - `providers.py` — Gemini, Groq, Cloudflare e OpenRouter com fallback.
-- `memory.py` / `memory_ram.py` — fachadas das memórias individuais.
+- `memory.py` / `memory_ram.py` / `memory_echidna.py` — fachadas das memórias individuais.
 - `memory_store.py` — implementação comum parametrizada.
 - `character_voice.py` — identidade e personalidade.
 - `relationship_engine.py` — classificação local de relacionamentos.
@@ -18,8 +18,8 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `stickers.py` — envio nativo de stickers e cooldowns independentes.
 - `spontaneous.py` — conversas, pings e follow-ups agendados.
 - `commands.py` / `admin_memory_panel.py` — comandos administrativos e painel interativo de memórias.
-- `routing.py` — roteamento de chamadas à Ram.
-- `tests/` — 91 testes locais (pytest ou unittest).
+- `routing.py` — roteamento de chamadas à Ram e à Echidna.
+- `tests/` — 260 testes locais (pytest ou unittest).
 - `supabase/` — esquema e migrações do banco, versionados.
 
 ## Variáveis obrigatórias
@@ -33,6 +33,9 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 ## Variáveis opcionais
 
 - `CHANNEL_NAME` — padrão `sala-da-rem`.
+- `ECHIDNA_CHANNEL_NAME` — canal exclusivo da Echidna, padrão `castelo-dos-sonhos`.
+- `ECHIDNA_DISCORD_TOKEN` — token da Echidna. **Opcional**: sem ele a Echidna
+  não sobe e Rem e Ram seguem normalmente.
 - `TIMEZONE` — padrão `America/Sao_Paulo`.
 - `DIARY_HOUR` — padrão `23` (hora local para gerar diário).
 - `ADMIN_USER_IDS` — IDs Discord com acesso aos comandos administrativos, separados por vírgula. Se vazio, vale o proprietário padrão do código.
@@ -78,7 +81,7 @@ Ordem: Gemini → Groq → Cloudflare Workers AI → OpenRouter. Cooldowns locai
 
 Todos os comandos usam `/`. Os comandos de personagem aparecem na conta de cada
 personagem: `/perfil` no bot da Rem responde como a Rem; no bot da Ram, como a
-Ram. Os comandos administrativos ficam apenas na conta da Rem e só funcionam
+Ram; no bot da Echidna, como a Echidna. Os comandos administrativos ficam apenas na conta da Rem e só funcionam
 para os IDs de `ADMIN_USER_IDS`.
 
 **Qualquer pessoa do servidor:**

@@ -22,7 +22,7 @@ def local_now(now=None):
 
 def character_ambient(character: str, now=None) -> dict:
     key = str(character or "").casefold()
-    if key not in {"rem", "ram"}:
+    if key not in {"rem", "ram", "echidna"}:
         raise ValueError("Personagem desconhecida")
     dt = local_now(now)
     hour = dt.hour
@@ -51,6 +51,37 @@ def character_ambient(character: str, now=None) -> dict:
             )
         if weekend and 9 <= hour < 17:
             mood += " Por ser fim de semana, Rem tenta reservar um pequeno intervalo para descansar."
+    elif key == "echidna":
+        if 5 <= hour < 11:
+            activity, mood, status = (
+                "Acordada por hábito, não por vontade",
+                "Echidna tem pressão baixa pela manhã e não esconde o mau humor. Fala mais devagar e com menos paciência para perguntas óbvias.",
+                "De mau humor matinal",
+            )
+        elif 11 <= hour < 15:
+            activity, mood, status = (
+                "Examinando algo no laboratório",
+                "Echidna está no meio de alguma investigação e responde com curiosidade afiada. Perguntas dela vêm em sequência.",
+                "No laboratório",
+            )
+        elif 15 <= hour < 19:
+            activity, mood, status = (
+                "Servindo chá no Castelo dos Sonhos",
+                "Echidna está entediada e receptiva. É o melhor horário para conseguir respostas dela — e o pior para esconder algo.",
+                "Servindo chá",
+            )
+        elif 19 <= hour < 23:
+            activity, mood, status = (
+                "Lendo no Castelo dos Sonhos",
+                "Echidna está absorta e um pouco dispersa. Pode perder o fio da conversa e voltar a ele com uma pergunta desconcertante.",
+                "Lendo",
+            )
+        else:
+            activity, mood, status = (
+                "Sem dormir, como sempre",
+                "Echidna não dorme de verdade. Está mais quieta e mais honesta neste horário; respostas curtas, quase pensadas em voz alta.",
+                "Insone",
+            )
     else:
         if 5 <= hour < 10:
             activity, mood, status = (
@@ -87,7 +118,8 @@ def character_ambient(character: str, now=None) -> dict:
 
 def mood_prompt_line(character: str, now=None) -> str:
     data = character_ambient(character, now)
-    title = "Rem" if character.casefold() == "rem" else "Ram"
+    title = {"rem": "Rem", "ram": "Ram", "echidna": "Echidna"}.get(
+        character.casefold(), character.title())
     return (
         f"ESTADO COTIDIANO DE {title.upper()} (referência de interpretação, não fato sobre o usuário):\n"
         f"Horário local: {data['local_time']}. Atividade atual: {data['activity']}.\n"

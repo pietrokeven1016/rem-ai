@@ -25,6 +25,7 @@ CHARACTER_LABELS = {
     "rem": "Rem",
     "ram": "Ram",
     "beatrice": "Beatrice",
+    "echidna": "Echidna",
 }
 
 CLEAR_CONFIRMATION_SECONDS = 120
@@ -44,6 +45,8 @@ def _memory_for(character: str, ctx: dict):
         return ctx.get("memory_ram")
     if key == "beatrice":
         return ctx.get("memory_beatrice")
+    if key == "echidna":
+        return ctx.get("memory_echidna")
     return ctx.get("memory")
 
 
@@ -53,6 +56,8 @@ def _pending_clears(ctx: dict, character: str) -> dict:
         return ctx.setdefault("ram_pending_memory_clears", {})
     if key == "beatrice":
         return ctx.setdefault("beatrice_pending_memory_clears", {})
+    if key == "echidna":
+        return ctx.setdefault("echidna_pending_memory_clears", {})
     return ctx.setdefault("pending_memory_clears", {})
 
 
@@ -62,6 +67,8 @@ def _counts(ctx: dict, character: str) -> dict:
         return ctx.setdefault("ram_message_counts", {})
     if key == "beatrice":
         return ctx.setdefault("beatrice_message_counts", {})
+    if key == "echidna":
+        return ctx.setdefault("echidna_message_counts", {})
     return ctx.setdefault("message_counts", {})
 
 

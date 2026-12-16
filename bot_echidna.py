@@ -1,0 +1,197 @@
+"""Evento de mensagens da conta Echidna.
+
+Estado totalmente independente de Rem e Ram: a Echidna tem canal próprio, canal
+de texto exclusivo (`ECHIDNA_CHANNEL_NAME`) e não puxa conversa sozinha — quem
+quer falar com ela vai até o Castelo dos Sonhos.
+"""
+import asyncio
+import time
+import discord
+
+
+async def _send_character_reply(message, content):
+    allowed = discord.AllowedMentions(
+        users=False, roles=False, everyone=False, replied_user=True
+    )
+    try:
+        await message.reply(content, mention_author=True, allowed_mentions=allowed)
+    except discord.HTTPException as error:
+        # A mensagem original pode ter sido apagada enquanto a IA gerava.
+        if getattr(error, "code", None) != 50035:
+            raise
+        print("[DISCORD] Echidna: mensagem original indisponível; enviando sem referência.")
+        await message.channel.send(
+            content, allowed_mentions=discord.AllowedMentions.none()
+        )
+
+
+def _is_addressed(message, ctx):
+    """Echidna só responde quando é chamada. Não reage a conversa paralela."""
+    mentioned = bool(ctx["echidna_bot"].user and ctx["echidna_bot"].user in message.mentions)
+    if mentioned:
+        return True, "menção direta"
+    text = message.content.strip().casefold()
+    if text.startswith("echidna,") or text.startswith("echidna ") or text == "echidna":
+        return True, "chamada pelo nome"
+    if ctx.get("is_calling_echidna_by_name") and ctx["is_calling_echidna_by_name"](message.content):
+        return True, "chamada pelo nome"
+    return False, ""
+
+
+async def handle_echidna_message(message, ctx):
+    if message.author.bot:
+        print("[MENSAGEM IGNORADA] Echidna: mensagem enviada por bot/webhook.")
+        return
+    if not isinstance(message.channel, discord.TextChannel):
+        print("[MENSAGEM IGNORADA] Echidna: tipo de canal não suportado.")
+        return
+    if message.channel.name != ctx["ECHIDNA_CHANNEL_NAME"]:
+        print(
+            f"[MENSAGEM IGNORADA] Echidna: canal {message.channel.name!r} "
+            "diferente do configurado."
+        )
+        return
+    if not message.content.strip():
+        print(
+            "[MENSAGEM IGNORADA] Echidna: conteúdo vazio. "
+            "Se a mensagem continha texto, verifique Message Content Intent "
+            "no Developer Portal da aplicação correspondente."
+        )
+        return
+
+    print(
+        f"[MENSAGEM RECEBIDA] Bot: Echidna | Usuário: "
+        f"{message.author.display_name} | Canal: {message.channel.name}"
+    )
+
+    user_id = str(message.author.id)
+    addressed, reason = await _is_addressed_async(message, ctx)
+    if not addressed:
+        print("[MENSAGEM IGNORADA] Echidna: não houve menção nem chamada pelo nome.")
+        return
+    print(f"[ROTEAMENTO] Echidna reconheceu {reason} de {message.author.display_name}.")
+
+    now_loop = asyncio.get_running_loop()
+    ctx["echidna_last_activity_at"] = now_loop.time()
+    if len(ctx["echidna_user_locks"]) > 2000:
+        for old_id, old_lock in list(ctx["echidna_user_locks"].items()):
+            if old_id != user_id and not old_lock.locked():
+                ctx["echidna_user_locks"].pop(old_id, None)
+                ctx["echidna_message_counts"].pop(old_id, None)
+            if len(ctx["echidna_user_locks"]) <= 1500:
+                break
+
+    channel_id = str(message.channel.id)
+    channel_lock = ctx["echidna_channel_locks"].setdefault(channel_id, asyncio.Lock())
+    lock = ctx["echidna_user_locks"].setdefault(user_id, asyncio.Lock())
+    response_sent = False
+    stage = "roteamento"
+    request_started = time.monotonic()
+
+    async with channel_lock, lock:
+        try:
+            stage = "Supabase/memória: salvar mensagem e relacionamento"
+            await asyncio.to_thread(
+                ctx["memory_echidna"].save_message,
+                user_id, "user", message.content,
+                channel_id, message.author.display_name,
+            )
+            await asyncio.to_thread(
+                ctx["memory_echidna"].register_interaction,
+                user_id, message.author.display_name,
+            )
+            previous_relationship = await asyncio.to_thread(
+                ctx["memory_echidna"].get_relationship, user_id
+            )
+            await asyncio.to_thread(
+                ctx["update_echidna_relationship_from_message"], user_id, message.content
+            )
+            await asyncio.to_thread(
+                ctx["promises"].resolve_promises_from_reply, "echidna", user_id, message.content
+            )
+            await asyncio.to_thread(
+                ctx["promises"].register_promise_from_message, "echidna", user_id,
+                message.author.display_name, message.content,
+            )
+            await asyncio.to_thread(
+                ctx["capture_mentioned_social_claims"], "echidna", user_id,
+                message.author.display_name, message.content,
+                message.mentions, ctx["memory_echidna"],
+            )
+            await asyncio.to_thread(
+                ctx["memory_echidna"].register_channel_member,
+                channel_id, user_id, message.author.display_name,
+            )
+            await asyncio.to_thread(
+                ctx["record_conversation_signals"], "echidna", ctx["memory_echidna"],
+                user_id, message.author.display_name, message.content,
+                channel_id, previous_relationship,
+            )
+            ctx["record_daily_observation"]("echidna", message)
+
+            social_targets = [
+                {"id": str(member.id), "name": str(member.display_name)}
+                for member in message.mentions if not getattr(member, "bot", False)
+            ]
+            print("[MEMÓRIA] Echidna: histórico e dados do usuário registrados; preparando contexto.")
+            print(f"[TEMPO] Echidna: preparação de memória={time.monotonic() - request_started:.2f}s.")
+
+            stage = "provedores de IA: geração da resposta"
+            generation_started = time.monotonic()
+            async with message.channel.typing():
+                print("[IA] Echidna: enviando contexto aos provedores.")
+                answer, use_sticker, promise_ids = await asyncio.to_thread(
+                    ctx["generate_echidna_response"], user_id, message.author.display_name,
+                    social_targets, channel_id, previous_relationship,
+                )
+            print(f"[TEMPO] Echidna: geração/contexto={time.monotonic() - generation_started:.2f}s.")
+
+            stage = "Discord: envio da resposta"
+            await _send_character_reply(message, answer[:1900])
+            response_sent = True
+            print("[SUCESSO] Echidna respondeu ao usuário.")
+            print(f"[TEMPO] Echidna: tempo até resposta enviada={time.monotonic() - request_started:.2f}s.")
+
+            stage = "pós-resposta: sticker e persistência do histórico"
+            await ctx["send_character_sticker"](message, "echidna", use_sticker)
+            await asyncio.to_thread(
+                ctx["memory_echidna"].save_message, user_id, "assistant", answer, channel_id
+            )
+            if promise_ids:
+                await asyncio.to_thread(ctx["promises"].mark_promises_reminded, promise_ids)
+
+            ctx["echidna_message_counts"][user_id] = (
+                ctx["echidna_message_counts"].get(user_id, 0) + 1
+            )
+            if ctx["echidna_message_counts"][user_id] >= ctx["MEMORY_UPDATE_INTERVAL"]:
+                try:
+                    updated = await asyncio.to_thread(
+                        ctx["update_echidna_long_term_memory"], user_id
+                    )
+                    ctx["echidna_message_counts"][user_id] = (
+                        0 if updated else max(0, ctx["MEMORY_UPDATE_INTERVAL"] - 1)
+                    )
+                except Exception as error:
+                    print("Erro ao atualizar memória da Echidna:",
+                          type(error).__name__, str(error)[:250])
+                    ctx["echidna_message_counts"][user_id] = max(
+                        0, ctx["MEMORY_UPDATE_INTERVAL"] - 1
+                    )
+        except Exception as error:
+            print(
+                f"[ERRO] Echidna: etapa={stage} | "
+                f"{type(error).__name__}: {str(error)[:450]}"
+            )
+            if not response_sent:
+                try:
+                    await message.channel.send(
+                        "Echidna se distraiu com alguma coisa. Tente outra vez.",
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                except Exception as reply_error:
+                    print("Erro ao enviar mensagem de erro da Echidna:",
+                          str(reply_error)[:180])
+
+
+async def _is_addressed_async(message, ctx):
+    return _is_addressed(message, ctx)

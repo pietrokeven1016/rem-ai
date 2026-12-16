@@ -163,14 +163,42 @@ não limitação técnica.
 
 ---
 
-## 7. Pendências antes de codar
+## 7. Decisões tomadas
 
-1. **Beatrice ou Echidna?** O código já tem pontos de extensão para
-   `beatrice`. Se Echidna entrar, esses pontos precisam ser reaproveitados
-   (e não duplicados).
-2. **Hospedagem:** as três cabem no FadeHost grátis? Se não, decisão de plano.
-3. **Ela deve reagir quando Rem ou Ram falam com ela?** (proposta: sim, mas
-   sem mencionar as duas — ela é seca.)
-4. **Limite de conhecimento:** até o arco 4, ou até onde o usuário quiser?
-5. **Aviso de "miasma"?** No cânone a presença dela causa medo e náusea. Sugiro
-   **não** aplicar no Discord: só uma nota de desconforto na primeira conversa.
+1. **Personagem:** Echidna. A Beatrice fica adiada.
+2. **Conhecimento:** até o fim do **arco 4** — por causa de spoiler.
+3. **Canal:** exclusivo dela (`ECHIDNA_CHANNEL_NAME`, padrão `castelo-dos-sonhos`).
+   Separada das irmãs, como pedido.
+4. **Miasma:** não aplicado. Só a sensação de desconforto, na voz dela.
+5. **Beatrice:** é ferida que ela não admite; desvia com frase curta.
+
+## 8. Como o spoiler é tratado
+
+Este servidor está no arco 3. A Echidna sabe até o arco 4. Então:
+
+- O bloco `ECHIDNA_KNOWLEDGE` entra no prompt **só** quando a pergunta pede
+  lore (bruxas, magia, espíritos, lugares, Roswaal…).
+- `echidna_spoiler_guard()` liga um aviso quando a pergunta toca em material
+  do arco 4 (Santuário, provações, passado da Emilia, Beatrice, morte dela,
+  Roswaal, imortalidade). O aviso manda ela **perguntar antes de revelar**.
+- O prompt proíbe explicitamente entregar de graça o que acontece no arco 4.
+
+Resultado: quem não terminou o anime não toma spoiler sem pedir.
+
+## 9. O que já está no código
+
+| Arquivo | O que faz |
+|---|---|
+| `character_voice.py` | `ECHIDNA_PERSONALITY`, `ECHIDNA_VOICE_GUIDE`, `ECHIDNA_KNOWLEDGE`, `echidna_knowledge_context()`, `echidna_spoiler_guard()` |
+| `memory_echidna.py` | memória própria + lembranças de admin |
+| `bot_echidna.py` | `on_message` dela, com trava de canal e de chamada |
+| `routing.py` | `is_calling_echidna_by_name()` |
+| `presence_mood.py` | humor e status por horário (laboratório, chá, insônia) |
+| `interactions.py` | reação a presente e `/fofoca` no estilo dela |
+| `main.py` | terceiro cliente Discord, árvore de comandos, `generate_echidna_response()` |
+| `stickers.py` | cliente opcional da Echidna |
+| `supabase/migracao_v10.sql` | 4 tabelas novas + constraints ajustadas |
+| `tests/test_echidna.py` | 20 testes de voz, spoiler, roteamento e interações |
+
+**Ela não puxa conversa.** Não tem `spontaneous_ping_loop` nem aniversário
+automático: quem quer falar com ela vai até o Castelo dos Sonhos.

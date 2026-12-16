@@ -19,7 +19,8 @@ class DiscordEventRegistrationTests(unittest.TestCase):
                     if isinstance(target, ast.Attribute):
                         if target.attr == "event" and isinstance(target.value, ast.Name):
                             registrations.append(target.value.id)
-        self.assertCountEqual(registrations, ["bot", "ram_bot"])
+        # Cada conta de personagem registra o próprio on_message.
+        self.assertCountEqual(registrations, ["bot", "ram_bot", "echidna_bot"])
 
 
     def test_social_memory_callback_key_matches_main_import(self):
