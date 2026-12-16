@@ -105,7 +105,9 @@ async def admin_memory_slash_command(interaction: discord.Interaction):
         return
     try:
         from admin_memory_panel import create_admin_memory_panel
-        embed, view = create_admin_memory_panel(interaction.user.id, memory_ram)
+        embed, view = create_admin_memory_panel(
+            interaction.user.id, memory_ram, getattr(interaction, "user", None)
+        )
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
         print(f"[ADMIN MEMÓRIAS] Slash command aberto por {interaction.user.id}.")
     except Exception as error:

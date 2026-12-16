@@ -2,34 +2,66 @@
 from __future__ import annotations
 
 import asyncio
+import re
+
 import discord
 
 PANEL_COLOR = discord.Color.from_rgb(142, 110, 190)
 
 
-def _panel_embed(character: str, target_id: str) -> discord.Embed:
-    return discord.Embed(
+def _user_display(target_user, target_id: str) -> str:
+    """Nome legível do alvo, com o ID entre parênteses.
+
+    Sem o objeto do usuário (ex.: alguém que saiu do servidor), mostra só o
+    ID para não inventar um nome.
+    """
+    if target_user is None:
+        return f"`{target_id}`"
+    name = getattr(target_user, "display_name", None) or getattr(target_user, "name", None)
+    if not name:
+        return f"`{target_id}`"
+    return f"**{name}** (`{target_id}`)"
+
+
+def _apply_avatar(embed: discord.Embed, target_user) -> discord.Embed:
+    """Coloca a foto do alvo como thumbnail; sem usuário, deixa o embed como está."""
+    if target_user is None:
+        return embed
+    try:
+        avatar = getattr(target_user, "display_avatar", None) or getattr(target_user, "avatar", None)
+        if avatar is not None:
+            embed.set_thumbnail(url=avatar.url)
+    except Exception:
+        pass
+    return embed
+
+
+def _panel_embed(character: str, target_id: str, target_user=None) -> discord.Embed:
+    embed = discord.Embed(
         title="Painel administrativo de memórias",
         description=(
             "As lembranças adicionadas aqui passam a fazer parte da continuidade da personagem. "
             "Ela deve tratá-las como acontecimentos que viveu e recordar em primeira pessoa, "
             "sem mencionar o painel ou o administrador.\n\n"
             "**1. Personagem:** escolha Rem ou Ram no seletor.\n"
-            "**2. Usuário:** por padrão, é você; use `Definir usuário` para informar outro ID Discord.\n"
+            "**2. Usuário:** por padrão, é você; use `Definir usuário` para marcar outra pessoa.\n"
             "**3. Memórias:** adicione novas lembranças ou liste, edite e exclua as existentes."
         ),
         color=PANEL_COLOR,
-    ).add_field(name="Personagem selecionada", value=character.title(), inline=True) \
-     .add_field(name="Usuário-alvo", value=f"`{target_id}`", inline=True) \
-     .set_footer(text="Acesso exclusivo ao proprietário • respostas do painel são privadas")
+    )
+    embed.add_field(name="Personagem selecionada", value=character.title(), inline=True)
+    embed.add_field(name="Usuário-alvo", value=_user_display(target_user, target_id), inline=True)
+    embed.set_footer(text="Acesso exclusivo ao proprietário • respostas do painel são privadas")
+    return _apply_avatar(embed, target_user)
 
 
-def _memory_list_embed(character: str, target_id: str, rows) -> discord.Embed:
+def _memory_list_embed(character: str, target_id: str, rows, target_user=None) -> discord.Embed:
     embed = discord.Embed(
         title=f"Memórias de {character.title()}",
-        description=f"Usuário: `{target_id}`",
+        description=f"Usuário: {_user_display(target_user, target_id)}",
         color=PANEL_COLOR,
     )
+    _apply_avatar(embed, target_user)
     if not rows:
         embed.description += "\n\nNenhuma memória administrativa cadastrada para este usuário."
         return embed
@@ -83,10 +115,10 @@ class _CharacterSelect(discord.ui.Select):
 
 class _TargetModal(discord.ui.Modal, title="Definir usuário das memórias"):
     target_input = discord.ui.TextInput(
-        label="ID Discord do usuário",
-        placeholder="Ex.: 928304614594449459",
-        min_length=15,
-        max_length=22,
+        label="Usuário (menção, nome ou ID)",
+        placeholder="Ex.: @pietro ou 928304614594449459",
+        min_length=2,
+        max_length=100,
         required=True,
     )
 
@@ -99,16 +131,46 @@ class _TargetModal(discord.ui.Modal, title="Definir usuário das memórias"):
         if int(interaction.user.id) != self.panel.owner_id:
             await interaction.response.send_message("Acesso negado.", ephemeral=True)
             return
-        target_id = str(self.target_input.value).strip()
-        if not target_id.isdigit() or not 15 <= len(target_id) <= 22:
-            await interaction.response.send_message(
-                "ID inválido. Informe de 15 a 22 dígitos, sem menção ou texto adicional.",
-                ephemeral=True,
-            )
-            return
-        self.panel.target_id = target_id
-        await interaction.response.send_message(
-            f"Usuário-alvo alterado para `{target_id}`.", ephemeral=True
+        await interaction.response.defer(ephemeral=True)
+
+        raw = str(self.target_input.value).strip()
+        guild = getattr(interaction, "guild", None)
+        target = None
+
+        # 1. ID numérico puro.
+        digits = re.sub(r"[<@!>\s]", "", raw)
+        if digits.isdigit() and 15 <= len(digits) <= 22:
+            try:
+                target = await interaction.client.fetch_user(int(digits))
+            except Exception:
+                target = None
+            self.panel.target_id = digits
+        else:
+            # 2. Nome ou apelido: procura no servidor.
+            if guild is not None:
+                needle = raw.lstrip("@").casefold()
+                for member in getattr(guild, "members", []) or []:
+                    names = {
+                        str(getattr(member, "display_name", "") or "").casefold(),
+                        str(getattr(member, "name", "") or "").casefold(),
+                        f"{str(getattr(member, 'name', '') or '').casefold()}",
+                    }
+                    if needle in names:
+                        target = member
+                        break
+            if target is None:
+                await interaction.followup.send(
+                    f"Não encontrei **{raw}** no servidor. Use a menção (@pessoa) "
+                    "ou o ID numérico.",
+                    ephemeral=True,
+                )
+                return
+            self.panel.target_id = str(target.id)
+
+        self.panel.target_user = target
+        await interaction.followup.send(
+            f"Usuário-alvo alterado para {_user_display(target, self.panel.target_id)}.",
+            ephemeral=True,
         )
 
 
@@ -139,7 +201,8 @@ class _AddMemoryModal(discord.ui.Modal, title="Adicionar lembrança"):
                 self.memory_input.value,
             )
             await interaction.followup.send(
-                f"Memória registrada para **{self.panel.character.title()}** sobre `{self.panel.target_id}`.\n"
+                f"Memória registrada para **{self.panel.character.title()}** sobre "
+                f"{_user_display(self.panel.target_user, self.panel.target_id)}.\n"
                 f"> {row['memory_value'][:900]}\n\n"
                 "A personagem receberá esse registro como parte de sua história vivida.",
                 ephemeral=True,
@@ -291,15 +354,17 @@ class AdminMemoryItemsView(_OwnerOnlyView):
 
 
 class AdminMemoryPanelView(_OwnerOnlyView):
-    def __init__(self, owner_id: int, memory_module):
+    def __init__(self, owner_id: int, memory_module, target_user=None):
         super().__init__(owner_id, timeout=900)
         self.memory_module = memory_module
         self.character = "rem"
         self.target_id = str(owner_id)
+        # O alvo começa sendo quem abriu o painel; nome e foto vêm daqui.
+        self.target_user = target_user
         self.add_item(_CharacterSelect(self))
 
     def make_embed(self):
-        return _panel_embed(self.character, self.target_id)
+        return _panel_embed(self.character, self.target_id, self.target_user)
 
     @discord.ui.button(label="Definir usuário", style=discord.ButtonStyle.secondary, row=1)
     async def set_target(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -320,7 +385,7 @@ class AdminMemoryPanelView(_OwnerOnlyView):
                 25,
             )
             await interaction.followup.send(
-                embed=_memory_list_embed(self.character, self.target_id, rows),
+                embed=_memory_list_embed(self.character, self.target_id, rows, self.target_user),
                 view=AdminMemoryItemsView(
                     self.owner_id, self.memory_module, self.character, self.target_id, rows
                 ) if rows else None,
@@ -333,15 +398,17 @@ class AdminMemoryPanelView(_OwnerOnlyView):
             )
 
 
-def create_admin_memory_panel(owner_id: int, memory_module):
+def create_admin_memory_panel(owner_id: int, memory_module, target_user=None):
     """Cria os componentes reutilizados pelo comando de texto e pelo slash command."""
-    view = AdminMemoryPanelView(owner_id, memory_module)
+    view = AdminMemoryPanelView(owner_id, memory_module, target_user)
     return view.make_embed(), view
 
 
 async def send_admin_memory_panel(message, memory_module):
     """Envia o painel por DM; usa o canal como fallback com respostas efêmeras."""
-    embed, view = create_admin_memory_panel(message.author.id, memory_module)
+    embed, view = create_admin_memory_panel(
+        message.author.id, memory_module, getattr(message, "author", None)
+    )
     try:
         await message.author.send(embed=embed, view=view)
         await message.reply(
