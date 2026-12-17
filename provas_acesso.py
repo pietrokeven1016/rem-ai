@@ -21,7 +21,7 @@ from commands import ADMIN_USER_IDS
 import provas_memoria as memoria
 
 # "owner" = só o proprietário. "public" = todos.
-ACCESS_MODE = str(os.getenv("PROVAS_ACCESS", "owner") or "owner").strip().casefold()
+ACCESS_MODE = str(os.getenv("PROVAS_ACCESS", "public") or "public").strip().casefold()
 
 DENIED = (
     "Esse lugar não é para você. Ainda.\n\n"
@@ -118,3 +118,21 @@ async def guard(interaction) -> bool:
 def guard_user(user_id) -> bool:
     """Checagem síncrona, para os pontos que não têm um `interaction`."""
     return is_allowed(user_id)
+
+
+async def guard_admin(interaction) -> bool:
+    """Checagem estrita para /provas_admin: sempre exclusiva do proprietário."""
+    if is_owner(getattr(interaction, "user", None)):
+        return True
+    try:
+        if not interaction.response.is_done():
+            await interaction.response.send_message(DENIED, ephemeral=True)
+        else:
+            await interaction.followup.send(DENIED, ephemeral=True)
+    except Exception as error:
+        print(f"[PROVAÇÃO] Falha ao recusar acesso admin: {type(error).__name__}")
+    print(
+        f"[PROVAÇÃO] Acesso admin negado a "
+        f"{getattr(getattr(interaction, 'user', None), 'id', '?')}."
+    )
+    return False

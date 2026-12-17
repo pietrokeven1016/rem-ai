@@ -162,6 +162,7 @@ def _register_slash_commands():
     slash.register_character_commands(ram_command_tree, "ram", shared)
     if ECHIDNA_DISCORD_TOKEN:
         slash.register_character_commands(echidna_command_tree, "echidna", shared)
+        slash.register_trial_commands(echidna_command_tree, shared)
     # Administração na mesma árvore da Rem: um cliente só aceita uma árvore.
     slash.register_admin_commands(rem_command_tree, shared)
     _slash_commands_registered = True
