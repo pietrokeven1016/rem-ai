@@ -24,6 +24,20 @@ async def _send_character_reply(message, content):
         )
 
 
+def _nome_de_tratamento(user_id, fallback: str) -> str:
+    """O nome que a Ram usa para chamar a pessoa.
+
+    Se ela equipou um título (`/titulos`), o título substitui o nome. Qualquer
+    falha devolve o nome de sempre: perfil inacessível não pode calar o bot.
+    """
+    try:
+        import titulos
+        return titulos.display_name(user_id, fallback) or fallback
+    except Exception as error:
+        print(f"[TÍTULOS] Ram: falha ao ler o título: {type(error).__name__}")
+        return fallback
+
+
 async def handle_ram_message(message, ctx):
     if message.author.bot:
         print("[MENSAGEM IGNORADA] Ram: mensagem enviada por bot/webhook.")
@@ -126,7 +140,8 @@ async def handle_ram_message(message, ctx):
             async with message.channel.typing():
                 print("[IA] Ram: enviando contexto aos provedores.")
                 answer, use_sticker, ram_note_included, promise_ids = await asyncio.to_thread(
-                    ctx["generate_ram_response"], user_id, message.author.display_name,
+                    ctx["generate_ram_response"], user_id,
+                    _nome_de_tratamento(user_id, message.author.display_name),
                     social_targets, channel_id, previous_relationship,
                 )
             print(f"[TEMPO] Ram: geração/contexto={time.monotonic() - generation_started:.2f}s.")

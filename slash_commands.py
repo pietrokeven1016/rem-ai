@@ -1226,3 +1226,338 @@ def register_admin_commands(tree: discord.app_commands.CommandTree, ctx: dict) -
             except Exception:
                 lines.append(f"**{key}:** indisponível")
         await interaction.followup.send("\n".join(lines), ephemeral=True)
+
+
+# ---------------------------------------------------------------------------
+# Provações da Echidna e títulos
+# ---------------------------------------------------------------------------
+#
+# O sistema inteiro mora em módulos próprios:
+#   provas_conteudo.py   o texto das nove etapas (enigma, resposta, dicas)
+#   provas_dialogo.py    a voz da Echidna
+#   provas_validacao.py  certo/errado
+#   provas_memoria.py    persistência (Supabase)
+#   provas_engine.py     o fluxo (resposta -> progresso -> próxima etapa)
+#   provas_view.py       botões, modal e embeds
+#   provas_acesso.py     quem pode usar (hoje: só o proprietário)
+#   titulos.py           o título equipado, compartilhado pelos bots
+#
+# Aqui ficam só os comandos: /provacoes, /titulos e /provas_admin.
+
+def _provas_deps():
+    """Importa os módulos das provações sob demanda.
+
+    Fica dentro da função para que importar `slash_commands` não arraste o
+    Supabase (os testes dos comandos não precisam dele).
+    """
+    import provas_acesso
+    import provas_conteudo
+    import provas_dialogo
+    import provas_engine
+    import provas_memoria
+    import provas_view
+    import titulos
+    return {
+        "acesso": provas_acesso,
+        "conteudo": provas_conteudo,
+        "dialogo": provas_dialogo,
+        "motor": provas_engine,
+        "memoria": provas_memoria,
+        "view": provas_view,
+        "titulos": titulos,
+    }
+
+
+def register_trial_commands(tree: discord.app_commands.CommandTree, ctx: dict) -> None:
+    """Registra /provacoes, /titulos e /provas_admin.
+
+    Fica na árvore da Echidna porque é ela quem conduz as provações. O
+    `/titulos` é o único público — e mesmo ele só funciona para quem pode
+    usar o sistema enquanto ele estiver em modo exclusivo.
+    """
+
+    @tree.command(name="provacoes",
+                  description="As três provações da Echidna: passado, presente e futuro")
+    async def provacoes(interaction: discord.Interaction):
+        deps = _provas_deps()
+        if not await deps["acesso"].guard(interaction):
+            return
+
+        await interaction.response.defer(ephemeral=False)
+        uid = str(interaction.user.id)
+        try:
+            estado = await asyncio.to_thread(deps["motor"].state, uid)
+            if estado.get("kind") == "concluido":
+                await interaction.followup.send(
+                    deps["dialogo"].ALREADY_DONE, ephemeral=False
+                )
+                return
+
+            if estado.get("kind") == "novo":
+                resultado = await asyncio.to_thread(deps["motor"].start, uid)
+                estado = await asyncio.to_thread(deps["motor"].state, uid)
+            else:
+                resultado = await asyncio.to_thread(deps["motor"].resume, uid)
+
+            etapa = estado.get("stage") or ""
+            embeds = []
+            if etapa:
+                embeds.append(deps["view"].stage_embed(
+                    etapa, estado.get("hints") or ()
+                ))
+            principal, dicas = deps["view"].views_for(estado, uid)
+            views = [v for v in (principal, dicas) if v is not None]
+            texto = str(resultado.get("text") or "")[:1900]
+
+            if views:
+                await interaction.followup.send(
+                    content=texto, embed=embeds[0] if embeds else None,
+                    view=views[0], ephemeral=False,
+                )
+                if len(views) > 1:
+                    await interaction.followup.send(
+                        "_As dicas estão aqui embaixo. Nenhuma delas tira "
+                        "nada do seu progresso._",
+                        view=views[1], ephemeral=False,
+                    )
+            else:
+                await interaction.followup.send(
+                    content=texto, embed=embeds[0] if embeds else None,
+                    ephemeral=False,
+                )
+        except Exception as error:
+            print(f"[PROVAÇÃO] /provacoes: {type(error).__name__}: {str(error)[:200]}")
+            await interaction.followup.send(
+                "O arquivo não abriu agora. Tente outra vez em um instante.",
+                ephemeral=True,
+            )
+
+    @tree.command(name="titulos",
+                  description="Seus títulos: listar, equipar, desequipar")
+    @discord.app_commands.describe(
+        acao="O que fazer (padrão: listar)",
+        titulo="Qual título (para equipar ou ver detalhes)",
+    )
+    @discord.app_commands.choices(acao=[
+        discord.app_commands.Choice(name="listar", value="listar"),
+        discord.app_commands.Choice(name="equipar", value="equipar"),
+        discord.app_commands.Choice(name="desequipar", value="desequipar"),
+        discord.app_commands.Choice(name="detalhes", value="detalhes"),
+    ])
+    async def titulos_cmd(interaction: discord.Interaction,
+                          acao: str = "listar",
+                          titulo: str = ""):
+        deps = _provas_deps()
+        if not await deps["acesso"].guard(interaction):
+            return
+
+        await interaction.response.defer(ephemeral=False)
+        uid = str(interaction.user.id)
+        try:
+            if acao == "listar":
+                texto = await asyncio.to_thread(
+                    deps["titulos"].summary_text, uid, _display(interaction.user)
+                )
+                await interaction.followup.send(texto[:1900], ephemeral=False)
+                return
+
+            if acao == "desequipar":
+                await asyncio.to_thread(deps["titulos"].unequip, uid)
+                await interaction.followup.send(
+                    "Título guardado. Você voltou a ser "
+                    f"**{_display(interaction.user)}** para as personagens.",
+                    ephemeral=False,
+                )
+                return
+
+            if acao == "detalhes":
+                if not titulo:
+                    await interaction.followup.send(
+                        "Qual título? Use `/titulos detalhes` com o nome.",
+                        ephemeral=True,
+                    )
+                    return
+                slug = await asyncio.to_thread(deps["titulos"].resolve_slug, titulo)
+                if not slug:
+                    await interaction.followup.send(
+                        "Não conheço esse título.", ephemeral=True
+                    )
+                    return
+                texto = await asyncio.to_thread(deps["titulos"].detail_text, slug)
+                await interaction.followup.send(texto[:1900], ephemeral=False)
+                return
+
+            # equipar
+            if not titulo:
+                await interaction.followup.send(
+                    "Qual título? Use `/titulos equipar` com o nome.", ephemeral=True
+                )
+                return
+            slug = await asyncio.to_thread(deps["titulos"].resolve_slug, titulo)
+            if not slug:
+                await interaction.followup.send(
+                    "Não conheço esse título.", ephemeral=True
+                )
+                return
+            equipou = await asyncio.to_thread(deps["titulos"].equip, uid, slug)
+            if not equipou:
+                await interaction.followup.send(
+                    "Você ainda não desbloqueou esse título. Não dá para "
+                    "equipar o que não se conquistou.",
+                    ephemeral=True,
+                )
+                return
+            dados = await asyncio.to_thread(deps["titulos"].detail_text, slug)
+            await interaction.followup.send(
+                f"{dados}\n\n_Equipado. As três personagens vão te chamar "
+                "assim._"[:1900],
+                ephemeral=False,
+            )
+        except Exception as error:
+            print(f"[TÍTULOS] /titulos: {type(error).__name__}: {str(error)[:200]}")
+            await interaction.followup.send(
+                "Não consegui abrir os títulos agora.", ephemeral=True
+            )
+
+    # -----------------------------------------------------------------
+    # Administração das provações
+    # -----------------------------------------------------------------
+
+    grupo = discord.app_commands.Group(
+        name="provas_admin",
+        description="[Dono] Manutenção do sistema de provações",
+    )
+
+    def _uid_de(entrada: str) -> str:
+        """Aceita um ID ou uma menção <@123>."""
+        bruto = str(entrada or "").strip()
+        if bruto.startswith("<@") and bruto.endswith(">"):
+            bruto = bruto.strip("<@!>")
+        return bruto
+
+    @grupo.command(name="consultar", description="[Dono] Progresso de um jogador")
+    @discord.app_commands.describe(jogador="ID ou menção do jogador")
+    async def provas_admin_consultar(interaction: discord.Interaction, jogador: str):
+        deps = _provas_deps()
+        if not await deps["acesso"].guard(interaction):
+            return
+        await interaction.response.defer(ephemeral=True)
+        uid = _uid_de(jogador)
+        try:
+            texto = await asyncio.to_thread(deps["motor"].admin_consultar, uid)
+            await interaction.followup.send(texto[:1900], ephemeral=True)
+        except Exception as error:
+            print(f"[PROVAÇÃO] admin consultar: {type(error).__name__}")
+            await interaction.followup.send("Falha ao consultar.", ephemeral=True)
+
+    @grupo.command(name="reiniciar", description="[Dono] Reinicia o progresso de um jogador")
+    @discord.app_commands.describe(jogador="ID ou menção do jogador")
+    async def provas_admin_reiniciar(interaction: discord.Interaction, jogador: str):
+        deps = _provas_deps()
+        if not await deps["acesso"].guard(interaction):
+            return
+        await interaction.response.defer(ephemeral=True)
+        uid = _uid_de(jogador)
+
+        # Reiniciar apaga progresso de verdade: exige confirmação.
+        class _Confirmar(discord.ui.View):
+            def __init__(self):
+                super().__init__(timeout=120)
+                self.dono = str(interaction.user.id)
+
+            @discord.ui.button(label="Confirmar", style=discord.ButtonStyle.danger)
+            async def confirmar(self, button_interaction: discord.Interaction,
+                                button: discord.ui.Button):
+                if str(button_interaction.user.id) != self.dono:
+                    await button_interaction.response.send_message(
+                        "Só quem pediu pode confirmar.", ephemeral=True
+                    )
+                    return
+                await button_interaction.response.defer(ephemeral=True)
+                try:
+                    texto = await asyncio.to_thread(
+                        deps["motor"].admin_reiniciar, uid
+                    )
+                except Exception as error:
+                    print(f"[PROVAÇÃO] admin reiniciar: {type(error).__name__}")
+                    texto = "Falha ao reiniciar."
+                self.stop()
+                await button_interaction.followup.send(texto, ephemeral=True)
+
+            @discord.ui.button(label="Cancelar", style=discord.ButtonStyle.secondary)
+            async def cancelar(self, button_interaction: discord.Interaction,
+                               button: discord.ui.Button):
+                if str(button_interaction.user.id) != self.dono:
+                    return
+                self.stop()
+                await button_interaction.response.send_message(
+                    "Cancelado. Nada foi apagado.", ephemeral=True
+                )
+
+        await interaction.followup.send(
+            f"Isso apaga **todo** o progresso de `{uid}`: etapas, dicas, "
+            "tentativas e títulos. Confirma?",
+            view=_Confirmar(), ephemeral=True,
+        )
+
+    @grupo.command(name="concluir", description="[Dono] Marca a etapa atual como concluída")
+    @discord.app_commands.describe(
+        jogador="ID ou menção do jogador",
+        etapa="Qual etapa (P1, P2, P3, PR1… F3)",
+    )
+    async def provas_admin_concluir(interaction: discord.Interaction,
+                                    jogador: str, etapa: str):
+        deps = _provas_deps()
+        if not await deps["acesso"].guard(interaction):
+            return
+        await interaction.response.defer(ephemeral=True)
+        uid = _uid_de(jogador)
+        try:
+            texto = await asyncio.to_thread(
+                deps["motor"].admin_concluir, uid, etapa
+            )
+        except Exception as error:
+            print(f"[PROVAÇÃO] admin concluir: {type(error).__name__}")
+            texto = "Falha ao concluir."
+        await interaction.followup.send(texto[:1900], ephemeral=True)
+
+    @grupo.command(name="titulo", description="[Dono] Concede ou retira o título final")
+    @discord.app_commands.describe(
+        jogador="ID ou menção do jogador",
+        acao="conceder ou retirar",
+    )
+    @discord.app_commands.choices(acao=[
+        discord.app_commands.Choice(name="conceder", value="conceder"),
+        discord.app_commands.Choice(name="retirar", value="retirar"),
+    ])
+    async def provas_admin_titulo(interaction: discord.Interaction,
+                                  jogador: str, acao: str = "conceder"):
+        deps = _provas_deps()
+        if not await deps["acesso"].guard(interaction):
+            return
+        await interaction.response.defer(ephemeral=True)
+        uid = _uid_de(jogador)
+        try:
+            texto = await asyncio.to_thread(
+                deps["motor"].admin_titulo, uid, acao == "conceder"
+            )
+        except Exception as error:
+            print(f"[PROVAÇÃO] admin titulo: {type(error).__name__}")
+            texto = "Falha ao alterar o título."
+        await interaction.followup.send(texto[:1900], ephemeral=True)
+
+    @grupo.command(name="estatisticas", description="[Dono] Números gerais do sistema")
+    async def provas_admin_estatisticas(interaction: discord.Interaction):
+        deps = _provas_deps()
+        if not await deps["acesso"].guard(interaction):
+            return
+        await interaction.response.defer(ephemeral=True)
+        try:
+            texto = await asyncio.to_thread(deps["motor"].admin_estatisticas)
+        except Exception as error:
+            print(f"[PROVAÇÃO] admin estatisticas: {type(error).__name__}")
+            texto = "Falha ao ler as estatísticas."
+        await interaction.followup.send(texto[:1900], ephemeral=True)
+
+    tree.add_command(grupo)
+    print("[SLASH] provacoes, titulos e provas_admin registrados.")

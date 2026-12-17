@@ -241,6 +241,20 @@ def _describe_image(message) -> str:
     return "\n".join(linhas)
 
 
+def _nome_de_tratamento(user_id, fallback: str) -> str:
+    """O nome que a Echidna usa para chamar a pessoa.
+
+    Se ela equipou um título (`/titulos`), o título substitui o nome. Qualquer
+    falha devolve o nome de sempre: perfil inacessível não pode calar o bot.
+    """
+    try:
+        import titulos
+        return titulos.display_name(user_id, fallback) or fallback
+    except Exception as error:
+        print(f"[TÍTULOS] Echidna: falha ao ler o título: {type(error).__name__}")
+        return fallback
+
+
 async def handle_echidna_message(message, ctx):
     if message.author.bot:
         print("[MENSAGEM IGNORADA] Echidna: mensagem enviada por bot/webhook.")
@@ -363,7 +377,8 @@ async def handle_echidna_message(message, ctx):
             async with message.channel.typing():
                 print("[IA] Echidna: enviando contexto aos provedores.")
                 answer, use_sticker, promise_ids = await asyncio.to_thread(
-                    ctx["generate_echidna_response"], user_id, message.author.display_name,
+                    ctx["generate_echidna_response"], user_id,
+                    _nome_de_tratamento(user_id, message.author.display_name),
                     social_targets, channel_id, previous_relationship,
                     image_note=image_note,
                 )
