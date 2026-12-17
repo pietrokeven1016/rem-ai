@@ -804,10 +804,48 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         total = int(estado.get("correct") or 0) + int(estado.get("wrong") or 0) + 1
         texto = echidna_quiz.format_question(dificuldade, pergunta, total)
         texto += (
-            "\n\n_Responda com o número. A resposta vai na sua próxima "
-            "mensagem, aqui no canal._"
+            "\n\n_Responda com o número, aqui no canal. A sessão continua "
+            "sozinha até você parar._"
         )
-        await interaction.followup.send(texto[:1900], ephemeral=False)
+
+        class _QuizView(discord.ui.View):
+            """O botão de parar. Sem ele, sair exigiria digitar 'parar'."""
+
+            def __init__(self):
+                super().__init__(timeout=1800)
+                self.dono = str(interaction.user.id)
+
+            @discord.ui.button(label="Parar", style=discord.ButtonStyle.secondary,
+                               emoji="\u23f9")
+            async def parar(self, button_interaction: discord.Interaction,
+                            button: discord.ui.Button):
+                if str(button_interaction.user.id) != self.dono:
+                    await button_interaction.response.send_message(
+                        "A sessão é de outra pessoa.", ephemeral=True
+                    )
+                    return
+                await button_interaction.response.defer(ephemeral=False)
+                try:
+                    atual = await asyncio.to_thread(memory.get_quiz, self.dono)
+                    await asyncio.to_thread(
+                        memory.save_quiz, self.dono, asked_question=""
+                    )
+                    placar = echidna_quiz.score_line(
+                        str(atual.get("difficulty") or "facil"),
+                        int(atual.get("correct") or 0),
+                        int(atual.get("wrong") or 0),
+                        int(atual.get("streak") or 0),
+                    )
+                except Exception as error:
+                    print(f"[QUIZ] parar: {type(error).__name__}")
+                    placar = "Sessão encerrada."
+                self.stop()
+                await button_interaction.followup.send(
+                    f"Encerramos. {placar}\n\n_Quando quiser voltar, `/questionar`._",
+                    ephemeral=False,
+                )
+
+        await interaction.followup.send(texto[:1900], view=_QuizView(), ephemeral=False)
 
     async def observacoes(interaction: discord.Interaction):
         """O que ela já concluiu sobre você."""

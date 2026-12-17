@@ -67,9 +67,12 @@ def test_parse_answer_rejects_nonsense():
 
 
 def test_evaluate_marks_the_right_one():
+    """A resposta certa depende da pergunta — não é sempre a primeira."""
     pergunta = qz.questions_for("facil")[0]
-    assert qz.evaluate(pergunta, "1") is True
-    assert qz.evaluate(pergunta, "2") is False
+    certa = qz.correct_index(pergunta) + 1
+    errada = 2 if certa == 1 else 1
+    assert qz.evaluate(pergunta, str(certa)) is True
+    assert qz.evaluate(pergunta, str(errada)) is False
 
 
 def test_promotion_needs_a_streak():
@@ -188,3 +191,125 @@ def test_quiz_correction_does_not_call_the_ai():
     trecho = fonte[inicio:fim]
     assert "generate_echidna_response" not in trecho
     assert "_send_character_reply" in trecho
+
+
+def test_the_right_answer_is_not_always_first():
+    """O bug que o usuário achou: com tudo em índice 0, responder "1" sempre
+    acertava e o quiz não media nada."""
+    for dificuldade in qz.DIFFICULTIES:
+        indices = [qz.correct_index(q) for q in qz.questions_for(dificuldade)]
+        assert len(set(indices)) >= 3, f"{dificuldade} concentra a correta"
+        assert indices.count(0) < len(indices) * 0.5, dificuldade
+
+
+def test_answering_one_does_not_always_win():
+    """Acertar sempre '1' tem que dar errado em pelo menos metade das perguntas."""
+    for dificuldade in qz.DIFFICULTIES:
+        perguntas = qz.questions_for(dificuldade)
+        acertos = sum(1 for q in perguntas if qz.evaluate(q, "1"))
+        assert acertos <= len(perguntas) * 0.5, dificuldade
+
+
+def test_stop_words_are_short_only():
+    for palavra in ("parar", "PARAR", "chega", "sair", "desisto"):
+        assert qz.is_stop_word(palavra), palavra
+    for frase in ("vou parar de jogar depois", "oi", "1", "quero continuar"):
+        assert not qz.is_stop_word(frase), frase
+
+
+# ---------------------------------------------------------------------------
+# A sessão continua sozinha
+# ---------------------------------------------------------------------------
+
+class _Mem:
+    """Memória falsa: guarda o estado do quiz em memória."""
+    def __init__(self):
+        self.estado = {
+            "difficulty": "facil", "correct": 0, "wrong": 0, "streak": 0,
+            "best_streak": 0, "seen": [], "asked_question": None,
+        }
+
+    def get_quiz(self, uid):
+        return dict(self.estado)
+
+    def save_quiz(self, uid, **campos):
+        for chave, valor in campos.items():
+            if valor is not None:
+                self.estado[chave] = valor
+        return self.estado
+
+
+def _sessao():
+    import bot_echidna
+    mem = _Mem()
+    ctx = {"memory_echidna": mem, "echidna_message_counts": {}}
+    pergunta = qz.pick_question("facil", [])
+    mem.estado["asked_question"] = pergunta[0]
+    return bot_echidna, ctx, mem, pergunta
+
+
+def test_a_right_answer_brings_the_next_question():
+    """O ponto do pedido: não precisa digitar /questionar de novo."""
+    bot, ctx, mem, pergunta = _sessao()
+    certa = str(qz.correct_index(pergunta) + 1)
+    saida = bot._check_quiz_answer(ctx, "1", certa)
+    assert saida
+    assert "`1`" in saida, "a próxima pergunta não veio"
+    assert mem.estado["asked_question"] not in (None, "")
+
+
+def test_a_wrong_answer_also_brings_the_next_question():
+    bot, ctx, mem, pergunta = _sessao()
+    errada = "2" if qz.correct_index(pergunta) == 0 else "1"
+    saida = bot._check_quiz_answer(ctx, "1", errada)
+    assert "A resposta certa" in saida or "Errado" in saida or "Não é isso" in saida
+    assert mem.estado["asked_question"] not in (None, "")
+
+
+def test_stop_word_ends_the_session():
+    bot, ctx, mem, _pergunta = _sessao()
+    saida = bot._check_quiz_answer(ctx, "1", "parar")
+    assert "Encerramos" in saida
+    assert mem.estado["asked_question"] == ""
+
+
+def test_session_ends_with_an_empty_string_not_none():
+    """None é descartado no upsert e a sessão nunca terminaria."""
+    bot, ctx, mem, _pergunta = _sessao()
+    bot._check_quiz_answer(ctx, "1", "parar")
+    assert mem.estado["asked_question"] == ""
+
+
+def test_casual_message_does_not_end_the_session():
+    """Falar outra coisa não é desistir: ela lembra que a pergunta continua."""
+    bot, ctx, mem, pergunta = _sessao()
+    saida = bot._check_quiz_answer(ctx, "1", "oi, tudo bem?")
+    assert "continua de pé" in saida
+    assert mem.estado["asked_question"] == pergunta[0]
+
+
+def test_no_open_question_means_nothing_happens():
+    bot, ctx, mem, _pergunta = _sessao()
+    mem.estado["asked_question"] = ""
+    assert bot._check_quiz_answer(ctx, "1", "1") is None
+
+
+def test_promotion_shows_up_in_the_same_reply():
+    bot, ctx, mem, pergunta = _sessao()
+    certa = str(qz.correct_index(pergunta) + 1)
+    bot._check_quiz_answer(ctx, "1", certa)
+    proxima = next(q for q in qz.questions_for("facil")
+                   if q[0] == mem.estado["asked_question"])
+    saida = bot._check_quiz_answer(
+        ctx, "1", str(qz.correct_index(proxima) + 1)
+    )
+    assert mem.estado["difficulty"] == "media"
+    assert "Subi o nível" in saida
+
+
+def test_quiz_has_a_stop_button():
+    import inspect
+    import slash_commands as sc
+    fonte = inspect.getsource(sc._build_character_commands)
+    assert "Parar" in fonte
+    assert 'asked_question=""' in fonte

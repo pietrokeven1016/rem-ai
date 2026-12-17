@@ -63,10 +63,11 @@ def _is_addressed(message, ctx):
 
 
 def _check_quiz_answer(ctx, user_id, conteudo):
-    """Corrige a resposta do /questionar e sobe de nível quando merece.
+    """Corrige a resposta do /questionar e já entrega a próxima pergunta.
 
-    Roda antes de tudo: se há pergunta aberta, a mensagem da pessoa é a
-    resposta dela, não conversa.
+    A sessão continua sozinha: enquanto houver `asked_question`, cada mensagem
+    da pessoa é uma resposta. Sai quando ela digita "parar" ou clica no botão.
+    Devolve o texto para o canal, ou None se não havia nada a corrigir.
     """
     import echidna_quiz
 
@@ -77,19 +78,37 @@ def _check_quiz_answer(ctx, user_id, conteudo):
         return None
 
     dificuldade = str(estado.get("difficulty") or "facil")
+
+    # Pediu para parar.
+    if echidna_quiz.is_stop_word(conteudo):
+        memory.save_quiz(user_id, asked_question="")
+        print("[QUIZ] Echidna: sessão encerrada a pedido.")
+        return (
+            "Encerramos. "
+            + echidna_quiz.score_line(
+                dificuldade, int(estado.get("correct") or 0),
+                int(estado.get("wrong") or 0), int(estado.get("streak") or 0),
+            )
+            + "\n\n_Quando quiser voltar, `/questionar`._"
+        )
+
     pergunta = next(
         (q for q in echidna_quiz.questions_for(dificuldade) if q[0] == aberta),
         None,
     )
     if pergunta is None:
-        # Pergunta órfã (nível mudou, pergunta sumiu): limpa e segue.
-        memory.save_quiz(user_id, asked_question=None)
+        memory.save_quiz(user_id, asked_question="")
         return None
 
     escolha = echidna_quiz.parse_answer(conteudo, pergunta)
     if escolha is None:
-        # Não é resposta de quiz: pode ser alguém conversando. Não pune.
-        return None
+        # Não é resposta de quiz: é conversa. Não pune e não encerra — mas
+        # lembra que a pergunta continua esperando.
+        return (
+            "Anotei o que você disse. Mas a pergunta continua de pé:\n\n"
+            + echidna_quiz.format_question(dificuldade, pergunta)
+            + "\n\n_Responda com o número, ou digite `parar`._"
+        )
 
     acertou = escolha == echidna_quiz.correct_index(pergunta)
     resultado = echidna_quiz.apply_result(
@@ -100,31 +119,51 @@ def _check_quiz_answer(ctx, user_id, conteudo):
     if pergunta[0] not in vistas:
         vistas.append(pergunta[0])
 
+    acertos = int(estado.get("correct") or 0) + (1 if acertou else 0)
+    erros = int(estado.get("wrong") or 0) + (0 if acertou else 1)
+    nova_dificuldade = resultado["difficulty"]
+
+    # Próxima pergunta do nível novo.
+    proxima = echidna_quiz.pick_question(nova_dificuldade, vistas)
+    if proxima is None:
+        # Esgotou: tenta subir de nível, senão encerra.
+        subiu = echidna_quiz.next_difficulty(nova_dificuldade, 99)
+        if subiu != nova_dificuldade:
+            nova_dificuldade = subiu
+            vistas = []
+            proxima = echidna_quiz.pick_question(nova_dificuldade, vistas)
+
     memory.save_quiz(
         user_id,
-        difficulty=resultado["difficulty"],
+        difficulty=nova_dificuldade,
         streak=resultado["streak"],
         best_streak=resultado["best_streak"],
-        correct=int(estado.get("correct") or 0) + (1 if acertou else 0),
-        wrong=int(estado.get("wrong") or 0) + (0 if acertou else 1),
-        asked_question=None,
+        correct=acertos,
+        wrong=erros,
+        asked_question=proxima[0] if proxima else "",
         seen=vistas,
     )
     print(f"[QUIZ] Echidna: {'acertou' if acertou else 'errou'} "
-          f"({dificuldade}); agora {resultado['difficulty']}.")
+          f"({dificuldade}) -> {nova_dificuldade}.")
 
-    # Ela comenta o resultado na mesma hora, sem gastar IA.
-    return {
-        "reaction": echidna_quiz.reaction(acertou, pergunta),
-        "score": echidna_quiz.score_line(
-            resultado["difficulty"],
-            int(estado.get("correct") or 0) + (1 if acertou else 0),
-            int(estado.get("wrong") or 0) + (0 if acertou else 1),
-            resultado["streak"],
-        ),
-        "subiu": resultado["difficulty"] != dificuldade,
-        "acertou": acertou,
-    }
+    partes = [echidna_quiz.reaction(acertou, pergunta)]
+    if nova_dificuldade != dificuldade:
+        partes.append("_Subi o nível. Vamos ver se você continua assim._")
+    partes.append(echidna_quiz.score_line(
+        nova_dificuldade, acertos, erros, resultado["streak"]
+    ))
+    if proxima is None:
+        partes.append(
+            "\nVocê respondeu tudo o que eu tinha. Não sobrou pergunta "
+            "neste nível — e eu não vou inventar."
+        )
+    else:
+        partes.append("")
+        partes.append(echidna_quiz.format_question(
+            nova_dificuldade, proxima, acertos + erros + 1
+        ))
+        partes.append("\n_Responda com o número, ou digite `parar`._")
+    return "\n".join(partes)
 
 
 def _after_reply(ctx, user_id, message, answer):
@@ -348,12 +387,9 @@ async def handle_echidna_message(message, ctx):
 
             stage = "Discord: envio da resposta"
             if quiz_feedback:
-                # O quiz responde sozinho: é correção, não conversa. Não gasta
-                # IA e não vira fala da Echidna.
-                texto = quiz_feedback["reaction"]
-                if quiz_feedback.get("subiu"):
-                    texto += "\n\n_Vamos ver se você continua assim. Subi o nível._"
-                texto += "\n\n" + quiz_feedback["score"]
+                # O quiz responde sozinho: correção + próxima pergunta. Não
+                # gasta IA e não vira fala da Echidna.
+                texto = str(quiz_feedback)
                 await _send_character_reply(message, texto[:1900])
                 response_sent = True
                 print("[QUIZ] Echidna: correção enviada; IA não foi chamada.")

@@ -32,52 +32,62 @@ PROMOTE_AFTER = {
 }
 
 # Cada pergunta: (id, enunciado, [alternativas], índice da correta)
+#
+# ATENÇÃO: a posição da correta VAREIA de propósito. Quando todas eram índice
+# 0, acertar "1" sempre funcionava e o quiz não media nada. O teste
+# test_the_right_answer_is_not_always_first tranca isso.
 QUESTIONS = {
     "facil": [
-        ("f1", "Qual é o nome da irmã gêmea da Rem?", ["Ram", "Emilia", "Beatrice"], 0),
-        ("f2", "Quem é a protagonista elfa de cabelo prateado?", ["Emilia", "Felt", "Priscilla"], 0),
+        ("f1", "Qual é o nome da irmã gêmea da Rem?", ["Emilia", "Ram", "Beatrice"], 1),
+        ("f2", "Quem é a protagonista elfa de cabelo prateado?", ["Felt", "Priscilla", "Emilia"], 2),
         ("f3", "Como Subaru chama a Rem quando quer provocá-la?", ["Rem-rin", "Remmy", "Rerin"], 0),
-        ("f4", "Qual é o nome da mansão onde Subaru passa a viver?", ["Mansão Roswaal", "Mansão Mathers", "Mansão Karsten"], 0),
-        ("f5", "Quem é o mordomo da mansão Roswaal?", ["Wilhelm", "Otto", "Julius"], 0),
-        ("f6", "Qual arma a Rem usa para lutar?", ["Maça (morningstar)", "Espada longa", "Arco"], 0),
+        ("f4", "Qual é o nome da mansão onde Subaru passa a viver?", ["Mansão Mathers", "Mansão Karsten", "Mansão Roswaal"], 2),
+        ("f5", "Quem é o mordomo da mansão Roswaal?", ["Otto", "Wilhelm", "Julius"], 1),
+        ("f6", "Qual arma a Rem usa para lutar?", ["Espada longa", "Maça (morningstar)", "Arco"], 1),
         ("f7", "Qual é o nome do espírito que acompanha Emilia?", ["Puck", "Beatrice", "Echidna"], 0),
-        ("f8", "Quem é a candidata real que comprou Subaru como servo?", ["Priscilla", "Anastasia", "Crusch"], 0),
-        ("f9", "Qual é a cor do cabelo da Ram?", ["Rosa", "Azul", "Preto"], 0),
-        ("f10", "Como se chama a biblioteca guardada por Beatrice?", ["Biblioteca Proibida", "Biblioteca do Castelo", "Sala dos Livros"], 0),
-        ("f11", "Quem é o dono da mansão onde Subaru vive no começo?", ["Roswaal L. Mathers", "Otto Suwen", "Reinhard"], 0),
+        ("f8", "Qual candidata real comprou Subaru como servo?", ["Anastasia", "Crusch", "Priscilla"], 2),
+        ("f9", "Qual é a cor do cabelo da Ram?", ["Azul", "Rosa", "Preto"], 1),
+        ("f10", "Como se chama a biblioteca guardada por Beatrice?", ["Biblioteca do Castelo", "Biblioteca Proibida", "Sala dos Livros"], 1),
+        ("f11", "Quem é o dono da mansão onde Subaru vive no começo?", ["Otto Suwen", "Reinhard van Astrea", "Roswaal L. Mathers"], 2),
         ("f12", "Qual é a profissão de Otto?", ["Comerciante", "Cavaleiro", "Mordomo"], 0),
+        ("f13", "Qual é a cor do cabelo da Rem?", ["Rosa", "Azul", "Loiro"], 1),
+        ("f14", "Quem é a garota que Subaru encontra primeiro na capital?", ["Felt", "Emilia", "Anastasia"], 1),
     ],
     "media": [
-        ("m1", "Qual é a Autoridade de Subaru?", ["Retorno pela Morte", "Autoridade da Ganância", "Leitura de Mentes"], 0),
-        ("m2", "Quem matou a Rem no primeiro ciclo da mansão?", ["Rem mesma, em desespero", "Elsa", "Puck"], 0),
-        ("m3", "Qual é o nome do culto que persegue Emilia?", ["Culto da Bruxa", "Ordem da Espada", "Irmandade de Satella"], 0),
+        ("m1", "Qual é a Autoridade de Subaru?", ["Autoridade da Ganância", "Retorno pela Morte", "Leitura de Mentes"], 1),
+        ("m2", "Quem matou a Rem no primeiro ciclo da mansão?", ["Elsa", "Puck", "Rem mesma, em desespero"], 2),
+        ("m3", "Qual é o nome do culto que persegue Emilia?", ["Ordem da Espada", "Culto da Bruxa", "Irmandade de Satella"], 1),
         ("m4", "Quem é o cavaleiro que se torna amigo e rival de Subaru?", ["Julius Juukulius", "Reinhard van Astrea", "Felix"], 0),
-        ("m5", "Qual é o nome verdadeiro de Beatrice, segundo o contrato?", ["Beatrice", "Beako", "Betty"], 0),
-        ("m6", "Quem é a assassina conhecida como 'Barriga de Lobo'?", ["Elsa Granhiert", "Meili Portroute", "Shaula"], 0),
-        ("m7", "Qual bruxa é conhecida como a Bruxa da Ganância?", ["Echidna", "Satella", "Sekhmet"], 0),
-        ("m8", "Qual é a maldição que atinge Subaru na floresta com Emilia?", ["Maldição do cachorro (mabeast)", "Maldição do gelo", "Maldição do sono"], 0),
+        ("m5", "Qual é o apelido carinhoso que Subaru dá a Beatrice?", ["Beako", "Betty", "Bea-tan"], 1),
+        ("m6", "Quem é a assassina conhecida como 'Barriga de Lobo'?", ["Meili Portroute", "Shaula", "Elsa Granhiert"], 2),
+        ("m7", "Qual bruxa é conhecida como a Bruxa da Ganância?", ["Satella", "Sekhmet", "Echidna"], 2),
+        ("m8", "Qual é a maldição que atinge Subaru na floresta com Emilia?", ["Maldição do gelo", "Maldição do cachorro (mabeast)", "Maldição do sono"], 1),
         ("m9", "Quem é o pai adotivo de Felt?", ["Rom", "Wilhelm", "Kadomon"], 0),
-        ("m10", "Qual é a relação de Ram com Roswaal?", ["Serva devotada e apaixonada", "Irmã", "Rival"], 0),
+        ("m10", "Qual é a relação de Ram com Roswaal?", ["Irmã", "Rival", "Serva devotada e apaixonada"], 2),
         ("m11", "O que acontece com quem Subaru conta sobre o Retorno pela Morte?", ["Sente uma dor que impede de falar", "Esquece na hora", "Morre"], 0),
-        ("m12", "Quem é o mestre da mansão que sempre usa maquiagem de palhaço?", ["Roswaal", "Puck", "Otto"], 0),
-        ("m13", "Qual é o nome do dragão que Subaru usa para fugir?", ["Patrasche", "Ryu", "Dragon"], 0),
-        ("m14", "Quem é a candidata real que tem um exército de mercenários?", ["Anastasia", "Crusch", "Felt"], 0),
+        ("m12", "Quem é o mestre da mansão que sempre usa maquiagem de palhaço?", ["Puck", "Roswaal", "Otto"], 1),
+        ("m13", "Qual é o nome do dragão que Subaru usa para fugir?", ["Ryu", "Patrasche", "Dragon"], 1),
+        ("m14", "Qual candidata real tem um exército de mercenários?", ["Crusch", "Felt", "Anastasia"], 2),
+        ("m15", "Quem é o cavaleiro conhecido como 'Espadachim Celestial'?", ["Julius", "Reinhard van Astrea", "Wilhelm"], 1),
+        ("m16", "O que Subaru faz no primeiro dia na mansão para se aproximar da Rem?", ["Trabalha ao lado dela", "Presenteia com flores", "Pede desculpa"], 0),
     ],
     "dificil": [
-        ("d1", "Qual é o nome completo da bruxa que criou Beatrice?", ["Echidna", "Satella", "Carmilla"], 0),
-        ("d2", "Quantas bruxas existem no total, segundo o lore até o arco 6?", ["Sete", "Seis", "Cinco"], 0),
-        ("d3", "Qual bruxa é a Bruxa da Preguiça?", ["Sekhmet", "Daphne", "Typhon"], 0),
-        ("d4", "Qual é a Autoridade de Roswaal?", ["Nenhuma — ele usa magia, não Autoridade", "Autoridade da Ganância", "Autoridade da Gula"], 0),
-        ("d5", "Quem é o responsável pelo ataque de mabeasts na floresta?", ["Meili Portroute", "Elsa", "Otto"], 0),
-        ("d6", "Qual é o nome do livro que Beatrice guarda há séculos?", ["O livro que ela espera", "Livro da Sabedoria", "Grimório de Echidna"], 0),
-        ("d7", "O que a Echidna quer de Subaru, segundo o próprio contrato dela?", ["Ver o que ele fará com o Retorno pela Morte", "Roubar a Autoridade dele", "Voltar à vida"], 0),
-        ("d8", "Quem é a bruxa que aparece como a 'Bruxa da Inveja'?", ["Satella", "Echidna", "Minerva"], 0),
-        ("d9", "Qual é a condição para Subaru entrar no Castelo dos Sonhos?", ["Dormir", "Morrer", "Beber o chá"], 0),
-        ("d10", "Quem matou o pai de Emilia?", ["Pandora, a Bruxa da Vaidade", "Roswaal", "Satella"], 0),
-        ("d11", "Qual é a relação entre Puck e Emilia?", ["Espírito contratado e protetor", "Irmãos", "Rival"], 0),
+        ("d1", "Qual é o nome da bruxa que criou Beatrice?", ["Satella", "Carmilla", "Echidna"], 2),
+        ("d2", "Quantas bruxas existem no total, segundo o lore até o arco 6?", ["Seis", "Sete", "Cinco"], 1),
+        ("d3", "Qual bruxa é a Bruxa da Preguiça?", ["Daphne", "Sekhmet", "Typhon"], 1),
+        ("d4", "Qual é a Autoridade de Roswaal?", ["Autoridade da Ganância", "Nenhuma — ele usa magia, não Autoridade", "Autoridade da Gula"], 1),
+        ("d5", "Quem é o responsável pelo ataque de mabeasts na floresta?", ["Elsa", "Otto", "Meili Portroute"], 2),
+        ("d6", "O que Beatrice guarda há séculos, esperando alguém?", ["Livro da Sabedoria", "O livro que ela espera", "Grimório de Echidna"], 1),
+        ("d7", "O que a Echidna quer de Subaru, segundo o contrato dela?", ["Roubar a Autoridade dele", "Ver o que ele fará com o Retorno pela Morte", "Voltar à vida"], 1),
+        ("d8", "Qual bruxa aparece como a 'Bruxa da Inveja'?", ["Echidna", "Minerva", "Satella"], 2),
+        ("d9", "Qual é a condição para Subaru entrar no Castelo dos Sonhos?", ["Morrer", "Dormir", "Beber o chá"], 1),
+        ("d10", "Quem matou o pai de Emilia?", ["Roswaal", "Pandora, a Bruxa da Vaidade", "Satella"], 1),
+        ("d11", "Qual é a relação entre Puck e Emilia?", ["Irmãos", "Rival", "Espírito contratado e protetor"], 2),
         ("d12", "Qual é o nome da vila que Subaru e Emilia visitam no começo?", ["Vila de Irlam", "Vila de Elior", "Vila de Roswaal"], 0),
-        ("d13", "Quem é o portador da Autoridade da Ganância depois da Echidna?", ["Subaru, por contrato", "Roswaal", "Otto"], 0),
-        ("d14", "Qual é o nome do tribunal que julga Emilia no começo?", ["Conselho dos Sábios", "Tribunal Real", "Corte de Lugunica"], 0),
+        ("d13", "Qual bruxa é a Bruxa da Gula?", ["Daphne", "Typhon", "Carmilla"], 0),
+        ("d14", "Qual bruxa é a Bruxa da Luxúria?", ["Carmilla", "Minerva", "Satella"], 0),
+        ("d15", "O que Subaru descobre sobre o cheiro do qual o culto fala?", ["É o cheiro da bruxa", "É o cheiro do medo", "É o cheiro da magia"], 0),
+        ("d16", "Qual é o nome do pai de Emilia, morto antes da história?", ["Nenhum nome é dado até o arco 6", "Roswaal", "Fortna"], 0),
     ],
 }
 
@@ -115,6 +125,13 @@ def format_question(difficulty: str, question: tuple, number: int = 1) -> str:
     for i, opcao in enumerate(question_options(question), 1):
         linhas.append(f"`{i}` {opcao}")
     return "\n".join(linhas)
+
+
+def is_stop_word(message: str) -> bool:
+    """A pessoa quer parar? Só conta em mensagem curta — senão uma frase
+    normal com 'para' dentro encerraria a sessão sem querer."""
+    texto = str(message or "").strip().casefold()
+    return texto in ("parar", "paro", "pare", "sair", "chega", "desisto", "stop")
 
 
 def parse_answer(answer: str, question: tuple) -> int | None:

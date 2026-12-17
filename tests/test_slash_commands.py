@@ -431,11 +431,19 @@ def _command_bodies():
 
 
 def test_public_commands_are_not_ephemeral():
-    """Comandos de consulta devem responder no canal, visíveis para todos."""
+    """Comandos de consulta devem responder no canal, visíveis para todos.
+
+    O que a resposta principal é efêmera é o que conta. Avisos dirigidos a
+    quem clicou num botão (ex.: "a sessão é de outra pessoa") podem ser
+    efêmeros sem tornar o comando privado.
+    """
     for name, body in _command_bodies().items():
         if name in PRIVATE_COMMANDS:
             continue
-        assert "ephemeral=True" not in body, (
+        # Só as respostas do próprio comando, não as dos botões dele.
+        corte = body.find("class _")
+        principal = body if corte < 0 else body[:corte]
+        assert "ephemeral=True" not in principal, (
             f"/{name} deveria ser público, mas responde só ao autor"
         )
 

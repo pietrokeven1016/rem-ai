@@ -22,7 +22,7 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `lore_search.py` — busca na wiki de Re:Zero, filtrada pelo arco 6.
 - `echidna_quiz.py` — o banco de perguntas do `/questionar`, em três dificuldades.
 - `routing.py` — roteamento de chamadas à Ram e à Echidna.
-- `tests/` — 405 testes locais (pytest ou unittest).
+- `tests/` — 416 testes locais (pytest ou unittest).
 - `supabase/` — esquema e migrações do banco, versionados.
 
 ## Variáveis obrigatórias
@@ -115,7 +115,7 @@ para os IDs de `ADMIN_USER_IDS`.
 | `/observacoes` | *(só Echidna)* O que ela já concluiu sobre você |
 | `/experimento` | *(só Echidna)* As perguntas que ela fez e o que você respondeu |
 | `/conselho <pergunta>` | *(só Echidna)* Abre o menu das seis bruxas |
-| `/questionar` | *(só Echidna)* Pergunta de Re:Zero até o arco 6; fica mais difícil conforme você acerta |
+| `/questionar` | *(só Echidna)* Sessão de perguntas de Re:Zero até o arco 6 — continua sozinha, com botão Parar |
 | `/satella` `/minerva` `/daphne` `/typhon` `/carmilla` `/sekhmet` | *(só Echidna)* Consulta uma bruxa direto |
 
 `/carta` gasta uma chamada de IA e tem freio de 30 minutos por pessoa.

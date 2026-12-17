@@ -378,13 +378,28 @@ Fora isso, `false`. Nunca em lore, explicação ou despedida. O cooldown é de
 
 ## 13. O /questionar
 
-`echidna_quiz.py`: 40 perguntas de Re:Zero **até o arco 6**, em três níveis
-(fácil 12, média 14, difícil 14). Tabela `echidna_quiz`, uma linha por pessoa.
+`echidna_quiz.py`: 46 perguntas de Re:Zero **até o arco 6**, em três níveis
+(fácil 14, média 16, difícil 16). Tabela `echidna_quiz`, uma linha por pessoa.
+
+**A correta não fica sempre na mesma posição.** Na primeira versão todas eram
+índice 0: responder "1" acertava tudo e o quiz não media nada. Hoje a correta
+vareia (o teste `test_the_right_answer_is_not_always_first` tranca isso, e
+`test_answering_one_does_not_always_win` garante que "1" acerta no máximo
+metade).
+
+**A sessão continua sozinha.** Você roda `/questionar` uma vez; cada resposta
+já vem com a próxima pergunta na mesma mensagem. Sai de dois jeitos: o botão
+**Parar** (com o placar final) ou digitando `parar`/`chega`/`desisto`. Falar
+outra coisa no meio **não encerra** — ela anota e lembra que a pergunta segue
+de pé.
 
 **Como sobe:** 2 acertos seguidos no fácil, 3 no médio. Ao subir, a sequência
 zera — a exigência mudou. Errar não derruba de nível: desconta um acerto da
 sequência. Derrubar alguém por um erro faz o quiz parecer punição, e ela não
 pune; ela mede.
+
+**Encerrar grava `asked_question = ""`, não `NULL`.** O upsert descarta
+`None`, então com `None` a sessão nunca terminava.
 
 **A correção vem antes da IA.** `_check_quiz_answer()` roda no início do
 `handle_echidna_message`, antes de gerar a resposta. Se há pergunta aberta e a
