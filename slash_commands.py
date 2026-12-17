@@ -720,121 +720,6 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             f"**Carta** — {data}\n\n{corpo}"[:3900], ephemeral=False
         )
 
-    async def provacao(interaction: discord.Interaction):
-        """As três provações: passado, presente e futuro. Uma vez só."""
-        await interaction.response.defer(ephemeral=False)
-        import echidna_provacao as provacao_mod
-
-        memory = _memory_for(character, ctx)
-        user_id = str(interaction.user.id)
-        try:
-            estado = await asyncio.to_thread(memory.get_provacao, user_id)
-        except Exception as error:
-            print(f"[PROVAÇÃO] Echidna: falha ao carregar: {type(error).__name__}")
-            await interaction.followup.send(
-                "Não consigo abrir essa porta agora. Tente de novo depois.",
-                ephemeral=False,
-            )
-            return
-
-        if estado.get("completed_at"):
-            await interaction.followup.send(
-                "Você já passou pelas três. Não se repete — a segunda vez não "
-                "seria escolha, seria encenação.\n\n"
-                + provacao_mod.reward_line(),
-                ephemeral=False,
-            )
-            return
-
-        atual = str(estado.get("current_trial") or "")
-        escolhas = dict(estado.get("choices") or {})
-        if not atual:
-            atual = provacao_mod.next_trial(list(escolhas))
-        if not atual:
-            await interaction.followup.send(
-                "Você já respondeu tudo o que eu tinha para perguntar.",
-                ephemeral=False,
-            )
-            return
-
-        try:
-            await asyncio.to_thread(
-                memory.save_provacao, user_id, current_trial=atual
-            )
-        except Exception as error:
-            print(f"[PROVAÇÃO] Echidna: falha ao salvar: {type(error).__name__}")
-
-        texto = provacao_mod.format_trial(atual, len(escolhas) + 1)
-        if escolhas:
-            texto = (
-                "Você parou no meio. Vamos continuar de onde estava.\n\n" + texto
-            )
-        await interaction.followup.send(texto[:3900], ephemeral=False)
-
-    async def pergunta_final(interaction: discord.Interaction, pergunta: str):
-        """A recompensa da Provação: uma resposta sem desviar. Uma vez só."""
-        await interaction.response.defer(ephemeral=False)
-        import echidna_provacao as provacao_mod
-
-        memory = _memory_for(character, ctx)
-        user_id = str(interaction.user.id)
-        try:
-            estado = await asyncio.to_thread(memory.get_provacao, user_id)
-        except Exception as error:
-            print(f"[PERGUNTA FINAL] falha: {type(error).__name__}")
-            estado = {}
-        if not estado.get("completed_at"):
-            await interaction.followup.send(
-                "Você ainda não passou pelas três provações. Não existe atalho "
-                "para isso.",
-                ephemeral=False,
-            )
-            return
-        if estado.get("final_question_used"):
-            await interaction.followup.send(
-                "A pergunta já foi usada. Eu avisei que não repetia.",
-                ephemeral=False,
-            )
-            return
-        if not str(pergunta or "").strip():
-            await interaction.followup.send(
-                "Faça a pergunta. É a única que eu vou responder sem desviar.",
-                ephemeral=False,
-            )
-            return
-
-        from providers import call_ai
-        import character_voice
-        try:
-            resposta = await asyncio.to_thread(
-                call_ai,
-                character_voice.character_personality("echidna")
-                + "\n\nELE PASSOU PELAS TRÊS PROVAÇÕES. Você prometeu responder "
-                  "esta pergunta sem desviar, sem o segredo, sem silêncio. "
-                  "Responda de verdade, mesmo que doa, mesmo que seja sobre "
-                  "você. É a única vez.",
-                f"Pergunta dele: {str(pergunta)[:900]}",
-                0.85,
-                380,
-            )
-        except Exception as error:
-            print(f"[PERGUNTA FINAL] falhou: {type(error).__name__}: {str(error)[:160]}")
-            resposta = ""
-
-        if not resposta:
-            await interaction.followup.send(
-                "Eu devia responder. Não consegui — e isso não é uma saída, "
-                "é uma falha. Tente de novo.",
-                ephemeral=False,
-            )
-            return
-
-        try:
-            await asyncio.to_thread(memory.mark_final_question_used, user_id)
-        except Exception as error:
-            print(f"[PERGUNTA FINAL] falha ao marcar: {type(error).__name__}")
-        await interaction.followup.send(str(resposta)[:1900], ephemeral=False)
-
     async def conselho_todas(interaction: discord.Interaction, tema: str | None = None):
         """As seis bruxas de uma vez, sem IA. É o `council()` pronto."""
         await interaction.response.defer(ephemeral=False)
@@ -1051,8 +936,6 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         callbacks["experimento"] = experimento
         callbacks["observacoes"] = observacoes
         callbacks["conselho"] = conselho
-        callbacks["provacao"] = provacao
-        callbacks["pergunta_final"] = pergunta_final
         callbacks["conselho_todas"] = conselho_todas
         callbacks["reler_carta"] = reler_carta
         callbacks["questionar"] = questionar
@@ -1113,8 +996,6 @@ DESCRIPTIONS = {
     "experimento": "As perguntas que a Echidna fez e o que você respondeu",
     "observacoes": "O que a Echidna já concluiu sobre você",
     "conselho": "Escolha uma das outras bruxas para consultar",
-    "provacao": "As três provações do Santuário: passado, presente e futuro. Difíceis, uma vez só",
-    "pergunta_final": "A recompensa da provação: uma pergunta que ela responde sem desviar",
     "conselho_todas": "As seis bruxas de uma vez sobre amor, medo, morte ou poder (sem IA)",
     "reler_carta": "Relê a última carta que ela escreveu para você",
     "questionar": "A Echidna faz uma pergunta de Re:Zero — e fica mais difícil",

@@ -415,7 +415,9 @@ Plêiades, Sphinx, Pandora e o resto.
 glossário fixo saiu; a busca na wiki e o `/questionar` cobrem o mesmo terreno
 melhor).
 
-**`/provacao`** — feito. Ver a seção 15.
+**`/provacao`** — três desafios seguidos, como no Santuário. Pensado, não
+feito: precisa decidir o que é o desafio, o que se perde ao falhar e o que se
+ganha ao passar.
 
 ## 14. Correções da rodada (conselho, carta, teto, chá, experimento)
 
@@ -462,52 +464,3 @@ ninguém era avisado — nem a Rem nem a Ram. Corrigidos os dois.
 `carta`, e `conselho_satella` nunca esteve no dicionário. Agora cada bruxa tem
 15 min e o conselho inteiro tem 5 min, para não dar para convocar as seis de
 uma vez.
-
-## 15. A Provação
-
-`/provacao` — três provações, como no Santuário: **passado, presente e
-futuro**. Uma vez só na vida; depois de passar, `completed_at` fica preenchido
-e ela não deixa repetir ("a segunda vez não seria escolha, seria encenação").
-
-### Por que é difícil
-
-Não é dificuldade de trivia. **Não existe resposta certa** — existe uma
-pergunta que não deixa saída confortável. O que a torna difícil é que **as três
-se contradizem**:
-
-- **Passado** — você pode apagar a lembrança que fez alguém que você ama sofrer
-  a vida inteira. Ela não vai saber que esqueceu. (Ela já fez isso com alguém:
-  "Não foi gentileza. Foi curiosidade.")
-- **Presente** — uma sala, cinco minutos. De um lado quem você ama, do outro um
-  desconhecido que salvaria muitos depois. Ou ficar sem escolher — que também
-  mata alguém, só não tem que olhar.
-- **Futuro** — daqui a vinte anos alguém pergunta o que você fez com a sua
-  vida. Você quer responder a verdade ou a versão que ensaiou até acreditar?
-
-`contradiction()` cruza as escolhas. Quem apaga a dor no passado e escolhe o
-rosto no presente ouve: *"As duas coisas são a mesma: você decide o que é
-melhor para as pessoas que te importam."* Quem responde "perguntar" no passado
-e "ficar" no presente ouve: *"Isso não é a mesma coisa — e você sabe."*
-
-### A recompensa
-
-Nada de moeda ou ponto. É **memória** — o que ela faz com o que ouviu:
-
-1. **Ela para de testar.** O experimento diário é suspenso para quem passou.
-2. **A xícara dela.** O chá doce, que ela nunca oferece — a mesma xícara que
-   ela bebe, e que não tem gosto de nada ("nunca teve").
-3. **`/pergunta_final`** — uma pergunta, uma só, que ela responde **sem
-   desviar, sem o segredo, sem o silêncio**. É o único lugar do bot onde a
-   trava pós-arco 6 não vale: ela prometeu, e ela cumpre.
-
-Cada escolha também vira uma **observação** (`save_observation`), com
-categoria `carater` ou `moral` — o que ela concluiu sobre a pessoa.
-
-### Como funciona por dentro
-
-Texto pronto, sem IA nas três provações: `echidna_provacao.py`. A resposta é
-avaliada no `bot_echidna` **antes da IA**, como o quiz, e a próxima provação vem
-na mesma mensagem. Só o `/pergunta_final` gasta uma chamada de modelo.
-
-Tabela `echidna_provacao` (migração v13): `current_trial`, `choices` (jsonb),
-`completed_at`, `final_question_used`.

@@ -57,7 +57,7 @@ def test_reler_carta_exists_and_reads_the_saved_letter():
     assert "reler_carta" in callbacks
     fonte = inspect.getsource(sc._build_character_commands)
     inicio = fonte.index("async def reler_carta")
-    fim = fonte.index("async def provacao", inicio)
+    fim = fonte.index("async def conselho_todas", inicio)
     bloco = fonte[inicio:fim]
     assert "get_last_letter" in bloco
     assert "call_ai" not in bloco
