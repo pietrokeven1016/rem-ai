@@ -267,10 +267,12 @@ def echidna_verdict(witches, topic: str = "") -> str:
     if not nomes:
         return "Nenhuma delas tinha algo a dizer. Isso, por si só, é uma resposta."
     primeira = ECHIDNA_ON_WITCH.get(witches[0], "")
+    # O número vem da lista, não de um literal: era "quatro" com seis bruxas.
+    quantas = len(nomes)
     fecho = (
-        "Somadas, elas deram quatro respostas e nenhuma concorda com a outra. "
-        "Isso deveria te tranquilizar: quando seis bruxas não chegam a um acordo, "
-        "o assunto provavelmente não tem um."
+        f"Somadas, elas deram {quantas} respostas e nenhuma concorda com a outra. "
+        f"Isso deveria te tranquilizar: quando {quantas} bruxas não chegam a um "
+        "acordo, o assunto provavelmente não tem um."
     )
     if topic in ("morte", "medo"):
         fecho = ("Somadas, elas evitaram a pergunta. Todas. Quando até Minerva "
@@ -373,6 +375,54 @@ def should_offer_tea(message_count: int, offered: int, accepted: int,
     if accepted >= 2 and accepted > refused:
         return False
     return True
+
+
+# O que conta como aceitar. Antes bastava "claro" ou "passo" em QUALQUER
+# frase: "claro que a Emilia é melhor" aceitava o chá, e "passo o dia
+# inteiro aqui" recusava. Agora a frase inteira precisa ser uma resposta.
+TEA_ACCEPT_EXACT = (
+    "sim", "aceito", "aceito o chá", "aceito o cha", "quero", "quero chá",
+    "quero cha", "quero sim", "pode ser", "sim, por favor", "sim por favor",
+    "claro", "claro que sim", "por favor", "vamos", "sim, quero",
+    "sim quero", "tá", "ta", "ok", "bora", "aceito sim",
+)
+TEA_REFUSE_EXACT = (
+    "não", "nao", "não quero", "nao quero", "recuso", "dispenso", "passo",
+    "não, obrigado", "nao, obrigado", "não obrigado", "nao obrigado",
+    "deixa", "deixa pra lá", "deixa pra la", "agora não", "agora nao",
+    "não, obrigado", "obrigado, não", "obrigado, nao",
+)
+
+
+def _so_letras(texto: str) -> str:
+    """A frase sem pontuação nem espaços sobrando, para comparar inteira."""
+    limpo = "".join(
+        c if (c.isalnum() or c.isspace()) else " " for c in str(texto or "").casefold()
+    )
+    return " ".join(limpo.split())
+
+
+def tea_choice_from_message(message: str) -> bool | None:
+    """A pessoa aceitou (True), recusou (False), ou falou de outra coisa (None).
+
+    Só conta quando a mensagem inteira é a resposta. "claro que não" não
+    aceita; "passo o dia aqui" não recusa.
+    """
+    texto = _so_letras(message)
+    if not texto:
+        return None
+    if texto in TEA_ACCEPT_EXACT:
+        return True
+    if texto in TEA_REFUSE_EXACT:
+        return False
+    # "não, obrigado" pode vir como "não obrigado, obrigado" — tolera a
+    # repetição quando a frase é curta e só tem palavras de recusa.
+    palavras = set(texto.split())
+    recusa = {"nao", "obrigado", "obrigada", "valeu", "agora", "deixa"}
+    if len(palavras) <= 4 and palavras & {"nao", "recuso", "dispenso", "passo"}:
+        if palavras <= recusa | {"recuso", "dispenso", "passo", "quero"}:
+            return False
+    return None
 
 
 def tea_offer(chooser=None) -> str:

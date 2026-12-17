@@ -283,14 +283,26 @@ async def birthday_loop(character, client):
             today = now.date()
             marker = (str(character).casefold(), today.isoformat())
             if marker not in birthday_greeted:
-                store = memory_ram if str(character).casefold() == "ram" else memory
+                # Cada personagem lê a própria tabela: a Echidna tem a dela,
+                # e antes caía no `memory` da Rem.
+                lojas = {"ram": memory_ram, "echidna": memory_echidna}
+                store = lojas.get(str(character).casefold(), memory)
                 rows = await asyncio.to_thread(
                     store.get_birthdays_today, today.month, today.day
                 )
                 if rows:
-                    channel = _find_character_channel(client, CHANNEL_NAME)
+                    # A função mora em spontaneous.py; em main.py nunca
+                    # existiu — o NameError caía no except e o aviso sumia.
+                    nome_canal = (
+                        ECHIDNA_CHANNEL_NAME
+                        if str(character).casefold() == "echidna" else CHANNEL_NAME
+                    )
+                    channel = spontaneous_service._find_character_channel(
+                        client, nome_canal
+                    )
                     if channel is not None:
-                        label = "Ram" if str(character).casefold() == "ram" else "Rem"
+                        labels = {"ram": "Ram", "echidna": "Echidna"}
+                        label = labels.get(str(character).casefold(), "Rem")
                         for row in rows[:5]:
                             name = str(row.get("display_name") or "alguém")[:40]
                             user_id = str(row.get("user_id") or "")
@@ -562,10 +574,34 @@ def trim_system_prompt(system_prompt, protected_markers=()):
         print(f"[PROMPT] Bloco '{marker[:40]}' removido para caber no teto.")
 
     if len(text) > MAX_SYSTEM_PROMPT_CHARS:
-        # Último recurso: corta o excedente pelo fim, preservando o começo
-        # (personagem e regras de resposta ficam no início).
-        text = text[:MAX_SYSTEM_PROMPT_CHARS]
-        print("[PROMPT] Prompt truncado no teto máximo.")
+        # Último recurso. Antes cortava o fim do texto — e o fim é justamente
+        # onde ficam memória do membro, observações, promessas e o formato
+        # JSON da resposta. Com "me fala sobre a Beatrice" (lore) o prompt
+        # passava de 15 mil e a resposta saía sem memória e sem formato.
+        #
+        # Agora: primeiro encurta o bloco mais caro (lore/wiki), depois os
+        # blocos protegidos, e só então corta o excedente — preservando
+        # sempre a cauda, onde estão as instruções que fazem a resposta sair
+        # no formato certo.
+        for marcador in ("CONHECIMENTO DE RE:ZERO", "MATERIAL CONSULTADO"):
+            if len(text) <= MAX_SYSTEM_PROMPT_CHARS:
+                break
+            inicio = text.find(marcador)
+            if inicio < 0:
+                continue
+            fim = text.find("\n\n", inicio + len(marcador))
+            if fim < 0:
+                fim = len(text)
+            excesso = len(text) - MAX_SYSTEM_PROMPT_CHARS
+            bloco = text[inicio:fim]
+            novo_fim = max(inicio + len(marcador) + 200, fim - excesso - 200)
+            text = text[:inicio] + bloco[:novo_fim - inicio] + "\n\n" + text[fim:].lstrip("\n")
+            print(f"[PROMPT] Bloco '{marcador[:30]}' encurtado para caber no teto.")
+    if len(text) > MAX_SYSTEM_PROMPT_CHARS:
+        # A cauda fica: é lá que mora o formato de resposta.
+        excedente = len(text) - MAX_SYSTEM_PROMPT_CHARS
+        text = text[excedente:]
+        print("[PROMPT] Prompt truncado pelo começo, preservando o formato de resposta.")
     return text
 
 
@@ -2124,11 +2160,12 @@ Retorne exclusivamente JSON válido com "message" (fala natural de Echidna) e
         # Ela oferece por conta própria, de vez em quando. O oferecimento é
         # fixo (vem do código, não do modelo) para não sair diferente toda vez
         # e para o registro saber que houve oferta.
-        contagem = 0
-        try:
-            contagem = int(ctx["echidna_message_counts"].get(str(user_id), 0))
-        except Exception:
-            contagem = 0
+        #
+        # A contagem vem do banco, não de um ctx: `generate_echidna_response`
+        # é chamada do bot com argumentos, sem acesso ao ctx do main — antes
+        # isso levantava NameError dentro do try e o chá NUNCA era oferecido.
+        relacao = memory_echidna.get_relationship(user_id) or {}
+        contagem = int(relacao.get("interaction_count") or 0)
         if echidna_lore.should_offer_tea(
             contagem, int(tea.get("offered_count") or 0), aceitos, recusados
         ):
@@ -2170,14 +2207,47 @@ Retorne exclusivamente JSON válido com "message" (fala natural de Echidna) e
     except Exception as error:
         print("[OMISSÃO] Echidna: falha ao carregar omissão:", type(error).__name__)
 
-    # --- Experimento em aberto: a resposta agora é a resposta dele ---
+    # --- Experimento: pergunta feita, resposta recebida ---
+    #
+    # Antes o experimento era criado em `_after_reply` quando a contagem
+    # batia em %7 == 6 — mas `echidna_message_counts` é zerado por
+    # `MEMORY_UPDATE_INTERVAL` antes de chegar lá, então nunca criava. E
+    # `test_context` não era chamado em lugar nenhum: mesmo criado, a
+    # pergunta nunca saía.
+    #
+    # Agora: a resposta dele é registrada aqui (é o único lugar que tem a
+    # mensagem), e a próxima pergunta é criada aqui mesmo, com a instrução
+    # injetada no prompt desta resposta.
     try:
         pending = memory_echidna.get_open_experiment(user_id)
         if pending and latest_message and len(latest_message.strip()) > 2:
             memory_echidna.answer_experiment(pending.get("id"), latest_message)
             print("[EXPERIMENTO] Echidna: resposta registrada.")
+            pending = None
+
+        # Um experimento por dia, no máximo. O contador que existia antes
+        # (`echidna_message_counts` % 7) era zerado por
+        # MEMORY_UPDATE_INTERVAL antes de chegar em 6, então nunca criava.
+        relacao = memory_echidna.get_relationship(user_id) or {}
+        pode_perguntar = (
+            not memory_echidna.experiment_created_today(user_id)
+            and int(relacao.get("interaction_count") or 0) >= 3
+        )
+        if (pending is None
+                and pode_perguntar
+                and memory_echidna.count_open_experiments(user_id) == 0
+                and not lore_search.is_question(latest_message)
+                and len(str(latest_message or "").strip()) > 15):
+            tema = echidna_lore.pick_test()
+            pergunta_teste = echidna_lore.test_question(tema)
+            if pergunta_teste:
+                memory_echidna.create_experiment(
+                    user_id, pergunta_teste, echidna_lore.test_theme(tema)
+                )
+                system_prompt += "\n\n" + echidna_lore.test_context(tema)
+                print(f"[EXPERIMENTO] Echidna: pergunta criada ({tema}).")
     except Exception as error:
-        print("[EXPERIMENTO] Echidna: falha ao registrar resposta:", type(error).__name__)
+        print("[EXPERIMENTO] Echidna: falha:", type(error).__name__, str(error)[:120])
 
     if image_note:
         system_prompt += (
@@ -2227,7 +2297,21 @@ Retorne exclusivamente JSON válido com "message" (fala natural de Echidna) e
         "MENSAGEM ATUAL DO MEMBRO:\n" + latest_message[:1600]
     )
     print("[IA] Echidna: iniciando geração; fallback de provedores habilitado.")
-    system_prompt = trim_system_prompt(system_prompt)
+    # O que não pode ser cortado: sem isso, "me fala sobre a Beatrice" (lore)
+    # passava de 14 mil e o corte pelo fim levava junto memória do membro,
+    # observações, presentes, promessas e o formato JSON da resposta.
+    system_prompt = trim_system_prompt(system_prompt, protected_markers=(
+        "FORMATO TÉCNICO",
+        "MEMÓRIA PESSOAL SOBRE ESTE MEMBRO",
+        "LEMBRANÇAS CONFIRMADAS PELO ADMINISTRADOR",
+        "O QUE VOCÊ JÁ CONCLUIU",
+        "OBSERVAÇÕES",
+        "PROMESSAS",
+        "OFEREÇA O CHÁ NESTA RESPOSTA",
+        "EXPERIMENTO",
+        "REVELAÇÃO",
+        "QUANDO USAR A FIGURINHA",
+    ))
     raw = call_ai(
         system_prompt, user_prompt,
         temperature=turn_temperature(latest_message),
@@ -2531,6 +2615,10 @@ async def on_ready():
     if echidna_last_activity_at is None:
         echidna_last_activity_at = asyncio.get_running_loop().time()
     start_background_task("presence_echidna", presence_mood.presence_loop(echidna_bot, "echidna"))
+    # Antes só Rem e Ram tinham diário e aviso de aniversário — a Echidna
+    # prometia lembrar e nunca lembrava.
+    start_background_task("diary_echidna", daily_diary_loop("echidna", echidna_bot))
+    start_background_task("birthday_echidna", birthday_loop("echidna", echidna_bot))
 
 
 async def _echidna_message_dispatch(message):

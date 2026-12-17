@@ -184,18 +184,12 @@ def _after_reply(ctx, user_id, message, answer):
         print("[OBSERVAÇÃO] Echidna: falha ao registrar:", type(error).__name__)
 
     # O chá: ela ofereceu? a pessoa aceitou ou recusou?
+    # Só conta quando a mensagem inteira é a resposta — "claro que a Emilia é
+    # melhor" não aceita chá, e "passo o dia aqui" não recusa.
     try:
-        baixo = conteudo.casefold()
-        aceitou = any(p in baixo for p in (
-            "aceito", "quero chá", "quero cha", "sim, por favor", "pode ser",
-            "aceito o chá", "aceito o cha", "claro",
-        ))
-        recusou = any(p in baixo for p in (
-            "não quero", "nao quero", "recuso", "dispenso", "passo",
-            "não, obrigado", "nao, obrigado", "não obrigado", "nao obrigado",
-        ))
-        if aceitou or recusou:
-            ctx["memory_echidna"].register_tea_choice(user_id, aceitou)
+        escolha = echidna_lore.tea_choice_from_message(conteudo)
+        if escolha is not None:
+            ctx["memory_echidna"].register_tea_choice(user_id, escolha)
     except Exception as error:
         print("[CHÁ] Echidna: falha ao registrar escolha:", type(error).__name__)
 
@@ -209,19 +203,9 @@ def _after_reply(ctx, user_id, message, answer):
     except Exception as error:
         print("[OMISSÃO] Echidna: falha ao registrar:", type(error).__name__)
 
-    # Experimento: de vez em quando ela faz uma pergunta e espera a resposta.
-    try:
-        if (ctx["memory_echidna"].count_open_experiments(user_id) == 0
-                and len(conteudo) > 15
-                and "?" not in conteudo
-                and ctx["echidna_message_counts"].get(user_id, 0) % 7 == 6):
-            tema = echidna_lore.pick_test()
-            ctx["memory_echidna"].create_experiment(
-                user_id, echidna_lore.test_question(tema), echidna_lore.test_theme(tema)
-            )
-            print("[EXPERIMENTO] Echidna: pergunta registrada.")
-    except Exception as error:
-        print("[EXPERIMENTO] Echidna: falha ao criar:", type(error).__name__)
+    # Experimento: a criação e o registro da resposta ficam no main, que é
+    # quem tem o prompt. Aqui o contador antigo zerava antes de chegar em
+    # %7 == 6 e o experimento nunca nascia.
 
 
 def _describe_image(message) -> str:

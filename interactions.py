@@ -236,7 +236,21 @@ def gift_reaction(character: str, item: str) -> str:
 # Freio dos comandos que gastam IA
 # ---------------------------------------------------------------------------
 
-COOLDOWN_SECONDS = {"aposta": 600, "carta": 1800}
+# /aposta saiu (gastava IA para dar uma opinião que a conversa já dá).
+COOLDOWN_SECONDS = {
+    "carta": 1800,
+    # As seis bruxas: cada consulta gasta uma chamada de IA. O freio é por
+    # pessoa E por bruxa, para não dar para rodar as seis de uma vez.
+    "conselho_satella": 900,
+    "conselho_minerva": 900,
+    "conselho_daphne": 900,
+    "conselho_typhon": 900,
+    "conselho_carmilla": 900,
+    "conselho_sekhmet": 900,
+    # Se a pessoa convocar as seis em sequência, ainda gasta seis chamadas.
+    # Este é o freio geral do conselho, independente da bruxa.
+    "conselho": 300,
+}
 
 
 # ---------------------------------------------------------------------------

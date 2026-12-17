@@ -418,3 +418,49 @@ melhor).
 **`/provacao`** — três desafios seguidos, como no Santuário. Pensado, não
 feito: precisa decidir o que é o desafio, o que se perde ao falhar e o que se
 ganha ao passar.
+
+## 14. Correções da rodada (conselho, carta, teto, chá, experimento)
+
+**`/conselho_todas`** — as seis de uma vez, sem IA: é o `council()` que já
+existia e ninguém chamava. O veredito dizia "quatro respostas" com seis
+bruxas; agora o número vem da lista.
+
+**`/reler_carta`** — `get_last_letter()` existia e nada a chamava. Mostra a
+última carta salva, sem gastar IA.
+
+**O teto de 14 mil caracteres** cortava pelo **fim**, e o fim é onde estão a
+memória do membro, as observações, os presentes, as promessas e o formato
+JSON. "Me fala sobre a Beatrice" (pergunta de lore) dava 15.867 e a resposta
+saía sem memória e sem formato. Agora: encurta primeiro o bloco de
+conhecimento/wiki, depois corta pelo **começo**, preservando a cauda, e os
+blocos essenciais ficam em `protected_markers`.
+
+**O chá nunca era oferecido.** `generate_echidna_response` usava
+`ctx["echidna_message_counts"]`, mas `ctx` é o dicionário do `main` e a função
+é chamada do bot só com argumentos: `NameError` dentro do `try` →
+`except` → nada. A contagem agora vem de `get_relationship().interaction_count`.
+
+**"claro" e "passo"** contavam em **qualquer** frase: "claro que a Emilia é
+melhor" aceitava o chá, "passo o dia inteiro aqui" recusava. Agora
+`tea_choice_from_message()` só aceita quando a mensagem inteira é a resposta.
+
+**O `/experimento` ficava sempre vazio** por dois motivos: o contador
+(`echidna_message_counts % 7 == 6`) era zerado por `MEMORY_UPDATE_INTERVAL`
+antes de chegar em 6, e `test_context()` — a função que injeta a pergunta no
+prompt — não era chamada em lugar nenhum. Mesmo criado, a pergunta nunca saía.
+Agora a criação e o registro ficam no `main` (que é quem tem o prompt), uma
+por dia, e a pergunta entra no prompt da resposta.
+
+**`/diario` vazio** — `diary._TABLES` só conhecia Rem e Ram, apesar de a
+tabela `echidna_private_diary` existir desde a v10. A Echidna tem prompt
+próprio: registra o que observou, não o que sentiu.
+
+**Aniversário** — `birthday_loop` só rodava para Rem e Ram. Pior:
+`_find_character_channel` **nunca existiu em `main.py`** (mora em
+`spontaneous.py`), então o aviso levantava `NameError` dentro do `try` e
+ninguém era avisado — nem a Rem nem a Ram. Corrigidos os dois.
+
+**As bruxas não tinham freio** — `COOLDOWN_SECONDS` só tinha `aposta` e
+`carta`, e `conselho_satella` nunca esteve no dicionário. Agora cada bruxa tem
+15 min e o conselho inteiro tem 5 min, para não dar para convocar as seis de
+uma vez.

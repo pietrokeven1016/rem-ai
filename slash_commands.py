@@ -640,12 +640,25 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             restante = await asyncio.to_thread(
                 memory.get_command_cooldown, user_id, comando, character
             )
+            # Freio geral: consultar as seis em sequência gastaria seis
+            # chamadas de IA de uma vez.
+            geral = await asyncio.to_thread(
+                memory.get_command_cooldown, user_id, "conselho", character
+            )
         except Exception:
             restante = 0
+            geral = 0
         if restante > 0:
             await interaction.followup.send(
                 f"{echidna_lore.WITCHES[escolhida]['name']} ainda não quer falar "
                 f"com você. Volte em **{restante // 60}min {restante % 60}s**.",
+                ephemeral=False,
+            )
+            return
+        if geral > 0:
+            await interaction.followup.send(
+                "Uma bruxa por vez. Elas se cansam — e você também deveria. "
+                f"Volte em **{geral // 60}min {geral % 60}s**.",
                 ephemeral=False,
             )
             return
@@ -677,6 +690,7 @@ def _build_character_commands(character: str, ctx: dict) -> list:
 
         try:
             await asyncio.to_thread(memory.mark_command_used, user_id, comando, character)
+            await asyncio.to_thread(memory.mark_command_used, user_id, "conselho", character)
         except Exception:
             pass
 
@@ -684,6 +698,50 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             echidna_lore.format_witch_reply(escolhida, resposta)[:1900],
             ephemeral=False,
         )
+
+    async def reler_carta(interaction: discord.Interaction):
+        """A última carta que ela escreveu para você. Sem IA: é leitura."""
+        await interaction.response.defer(ephemeral=False)
+        memory = _memory_for(character, ctx)
+        user_id = str(interaction.user.id)
+        try:
+            row = await asyncio.to_thread(memory.get_last_letter, user_id)
+        except Exception as error:
+            print(f"[SLASH] reler_carta {character}: {type(error).__name__}")
+            row = None
+        if not row:
+            await interaction.followup.send(
+                "Eu não escrevi nenhuma carta para você. Ainda.", ephemeral=False
+            )
+            return
+        data = str(row.get("created_at") or "")[:10]
+        corpo = str(row.get("body") or "")[:3400]
+        await interaction.followup.send(
+            f"**Carta** — {data}\n\n{corpo}"[:3900], ephemeral=False
+        )
+
+    async def conselho_todas(interaction: discord.Interaction, tema: str | None = None):
+        """As seis bruxas de uma vez, sem IA. É o `council()` pronto."""
+        await interaction.response.defer(ephemeral=False)
+        import echidna_lore
+
+        escolhido = str(tema or "").strip().casefold()
+        if escolhido and escolhido not in echidna_lore.council_topics():
+            await interaction.followup.send(
+                "Elas só discutem quatro coisas: "
+                + ", ".join(f"`{t}`" for t in echidna_lore.council_topics())
+                + ".",
+                ephemeral=False,
+            )
+            return
+        try:
+            texto = echidna_lore.council(tema=escolhido)
+        except Exception as error:
+            print(f"[CONSELHO] todas: {type(error).__name__}")
+            texto = ""
+        if not texto:
+            texto = "Nenhuma delas quis falar hoje. Isso também é uma resposta."
+        await interaction.followup.send(texto[:3900], ephemeral=False)
 
     async def conselho(interaction: discord.Interaction, pergunta: str = ""):
         """Abre o menu das seis bruxas — escolher, não digitar."""
@@ -878,6 +936,8 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         callbacks["experimento"] = experimento
         callbacks["observacoes"] = observacoes
         callbacks["conselho"] = conselho
+        callbacks["conselho_todas"] = conselho_todas
+        callbacks["reler_carta"] = reler_carta
         callbacks["questionar"] = questionar
         for _bruxa in ("satella", "minerva", "daphne", "typhon", "carmilla", "sekhmet"):
             callbacks[_bruxa] = _atalho_de(_bruxa)
@@ -936,6 +996,8 @@ DESCRIPTIONS = {
     "experimento": "As perguntas que a Echidna fez e o que você respondeu",
     "observacoes": "O que a Echidna já concluiu sobre você",
     "conselho": "Escolha uma das outras bruxas para consultar",
+    "conselho_todas": "As seis bruxas de uma vez sobre amor, medo, morte ou poder (sem IA)",
+    "reler_carta": "Relê a última carta que ela escreveu para você",
     "questionar": "A Echidna faz uma pergunta de Re:Zero — e fica mais difícil",
     "satella": "Pergunte à Satella, a Bruxa da Inveja",
     "minerva": "Pergunte à Minerva, a Bruxa da Ira",
@@ -978,6 +1040,10 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
     discord.app_commands.describe(
         membro="Quem ela deve comentar"
     )(callbacks["fofoca"])
+    if "conselho_todas" in callbacks:
+        discord.app_commands.describe(
+            tema="Amor, medo, morte ou poder. Sem tema, elas escolhem."
+        )(callbacks["conselho_todas"])
     if "conselho" in callbacks:
         discord.app_commands.describe(
             pergunta="O que você quer perguntar (escolha a bruxa no menu)"

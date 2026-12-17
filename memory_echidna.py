@@ -268,6 +268,27 @@ def create_experiment(user_id, question, theme="geral"):
     return (result.data or [None])[0]
 
 
+def experiment_created_today(user_id) -> bool:
+    """Ela já fez uma pergunta hoje? Uma por dia é suficiente."""
+    from datetime import datetime, timezone
+    hoje = datetime.now(timezone.utc).date().isoformat()
+    try:
+        result = (
+            supabase.table("echidna_experiments")
+            .select("created_at")
+            .eq("user_id", str(user_id))
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+    except Exception:
+        return False
+    rows = result.data or []
+    if not rows:
+        return False
+    return str(rows[0].get("created_at") or "")[:10] >= hoje
+
+
 def get_open_experiment(user_id):
     """O experimento aguardando resposta, se houver."""
     result = (

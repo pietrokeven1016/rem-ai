@@ -183,13 +183,21 @@ def test_gift_without_item_still_works():
 
 def test_cooldown_blocks_immediately_after_use():
     now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
-    remaining = it.cooldown_remaining("aposta", now - timedelta(seconds=10), now)
-    assert remaining > 500
+    remaining = it.cooldown_remaining("carta", now - timedelta(seconds=10), now)
+    assert remaining > 1700
 
 
 def test_cooldown_expires():
     now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
-    assert it.cooldown_remaining("aposta", now - timedelta(seconds=700), now) == 0
+    assert it.cooldown_remaining("carta", now - timedelta(seconds=1900), now) == 0
+
+
+def test_every_witch_has_a_cooldown():
+    """Sem freio, dava para spammar /satella e gastar a cota de IA."""
+    import echidna_lore
+    for bruxa in echidna_lore.WITCH_ORDER:
+        assert it.COOLDOWN_SECONDS.get(f"conselho_{bruxa}"), bruxa
+    assert it.COOLDOWN_SECONDS.get("conselho"), "falta o freio geral do conselho"
 
 
 def test_cooldown_unknown_command_is_free():
