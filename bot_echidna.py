@@ -166,6 +166,61 @@ def _check_quiz_answer(ctx, user_id, conteudo):
     return "\n".join(partes)
 
 
+def _check_provacao(ctx, user_id, conteudo):
+    """Corrige a resposta da provação e entrega a próxima.
+
+    Devolve o texto para o canal, ou None se não havia provação aberta.
+    Sem IA: as três provações são texto pronto, e o que se ganha é memória.
+    """
+    import echidna_provacao as provacao
+
+    memory = ctx["memory_echidna"]
+    estado = memory.get_provacao(user_id)
+    atual = str(estado.get("current_trial") or "")
+    if not atual:
+        return None
+
+    escolha = provacao.resolve_choice(atual, conteudo)
+    if not escolha:
+        return (
+            "Responda com o número da opção. Aqui não tem conversa — tem "
+            "escolha.\n\n" + provacao.format_trial(atual)
+        )
+
+    escolhas = dict(estado.get("choices") or {})
+    escolhas[atual] = escolha
+    texto_revela, categoria = provacao.observation_from_choice(atual, escolha)
+    if texto_revela:
+        try:
+            memory.save_observation(
+                user_id, texto_revela, subject="provação", category=categoria
+            )
+        except Exception as error:
+            print("[PROVAÇÃO] falha ao registrar observação:",
+                  type(error).__name__)
+
+    proxima = provacao.next_trial(list(escolhas))
+    partes = [provacao.confirmation(atual, escolha)]
+
+    if not proxima:
+        memory.save_provacao(
+            user_id, current_trial="", choices=escolhas,
+            completed_at="agora",
+        )
+        print("[PROVAÇÃO] Echidna: as três concluídas.")
+        partes.append("")
+        partes.append(provacao.closing("", escolhas))
+        partes.append("")
+        partes.append(provacao.reward_line())
+        return "\n".join(partes)
+
+    memory.save_provacao(user_id, current_trial=proxima, choices=escolhas)
+    print(f"[PROVAÇÃO] Echidna: {atual} escolhida; agora {proxima}.")
+    partes.append("")
+    partes.append(provacao.format_trial(proxima, len(escolhas) + 1))
+    return "\n".join(partes)
+
+
 def _after_reply(ctx, user_id, message, answer):
     """O que fica registrado depois de cada resposta.
 
@@ -312,6 +367,18 @@ async def handle_echidna_message(message, ctx):
             except Exception as error:
                 print("[QUIZ] Echidna: falha ao avaliar:", type(error).__name__)
 
+            # A provação vem depois do quiz: as duas nunca ficam abertas ao
+            # mesmo tempo, mas se ficarem, o quiz ganha (é mais curto).
+            provacao_feedback = None
+            if quiz_feedback is None:
+                try:
+                    provacao_feedback = await asyncio.to_thread(
+                        _check_provacao, ctx, user_id, message.content
+                    )
+                except Exception as error:
+                    print("[PROVAÇÃO] Echidna: falha ao avaliar:",
+                          type(error).__name__)
+
             stage = "Supabase/memória: salvar mensagem e relacionamento"
             await asyncio.to_thread(
                 ctx["memory_echidna"].save_message,
@@ -370,6 +437,22 @@ async def handle_echidna_message(message, ctx):
             print(f"[TEMPO] Echidna: geração/contexto={time.monotonic() - generation_started:.2f}s.")
 
             stage = "Discord: envio da resposta"
+            if provacao_feedback:
+                # A provação também responde sozinha, e também não gasta IA.
+                texto = str(provacao_feedback)
+                await _send_character_reply(message, texto[:1900])
+                response_sent = True
+                print("[PROVAÇÃO] Echidna: resposta enviada; IA não foi chamada.")
+                await asyncio.to_thread(
+                    ctx["memory_echidna"].save_message,
+                    user_id, "assistant", texto, channel_id,
+                )
+                _after_reply(ctx, user_id, message, texto)
+                ctx["echidna_message_counts"][user_id] = (
+                    ctx["echidna_message_counts"].get(user_id, 0) + 1
+                )
+                return
+
             if quiz_feedback:
                 # O quiz responde sozinho: correção + próxima pergunta. Não
                 # gasta IA e não vira fala da Echidna.

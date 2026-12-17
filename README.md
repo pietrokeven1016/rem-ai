@@ -22,7 +22,7 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `lore_search.py` — busca na wiki de Re:Zero, filtrada pelo arco 6.
 - `echidna_quiz.py` — o banco de perguntas do `/questionar`, em três dificuldades.
 - `routing.py` — roteamento de chamadas à Ram e à Echidna.
-- `tests/` — 438 testes locais (pytest ou unittest).
+- `tests/` — 464 testes locais (pytest ou unittest).
 - `supabase/` — esquema e migrações do banco, versionados.
 
 ## Variáveis obrigatórias
