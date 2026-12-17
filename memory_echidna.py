@@ -427,3 +427,56 @@ def mark_omission_revealed(omission_id):
     supabase.table("echidna_omissions").update({
         "revealed_at": _now_iso()
     }).eq("id", omission_id).execute()
+
+
+# ---------------------------------------------------------------------------
+# /questionar: o placar do quiz
+# ---------------------------------------------------------------------------
+
+def get_quiz(user_id):
+    """Estado do quiz da pessoa. Cria a linha se não existir."""
+    user_id = str(user_id or "").strip()
+    result = (
+        supabase.table("echidna_quiz")
+        .select("difficulty, correct, wrong, streak, best_streak, "
+                "asked_question, seen")
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    if rows:
+        return rows[0]
+    return {
+        "difficulty": "facil", "correct": 0, "wrong": 0, "streak": 0,
+        "best_streak": 0, "asked_question": None, "seen": [],
+    }
+
+
+def save_quiz(user_id, **campos):
+    """Grava o estado do quiz, sem apagar o que não foi passado."""
+    user_id = str(user_id or "").strip()
+    atual = get_quiz(user_id)
+    dados = {
+        "user_id": user_id,
+        "difficulty": campos.get("difficulty", atual.get("difficulty") or "facil"),
+        "correct": int(campos.get("correct", atual.get("correct") or 0)),
+        "wrong": int(campos.get("wrong", atual.get("wrong") or 0)),
+        "streak": int(campos.get("streak", atual.get("streak") or 0)),
+        "best_streak": int(campos.get("best_streak", atual.get("best_streak") or 0)),
+        "asked_question": campos.get("asked_question", atual.get("asked_question")),
+        "seen": campos.get("seen", atual.get("seen") or []),
+        "updated_at": _now_iso(),
+    }
+    supabase.table("echidna_quiz").upsert(
+        dados, on_conflict="user_id"
+    ).execute()
+    return dados
+
+
+def clear_quiz(user_id):
+    """Zera o placar e volta ao fácil."""
+    return save_quiz(
+        user_id, difficulty="facil", correct=0, wrong=0, streak=0,
+        best_streak=0, asked_question=None, seen=[],
+    )

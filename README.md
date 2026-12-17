@@ -20,8 +20,9 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `commands.py` / `admin_memory_panel.py` — comandos administrativos e painel interativo de memórias.
 - `echidna_lore.py` — as outras bruxas, a atmosfera do Castelo, o chá, as cartas e as omissões da Echidna (texto pronto, sem IA).
 - `lore_search.py` — busca na wiki de Re:Zero, filtrada pelo arco 6.
+- `echidna_quiz.py` — o banco de perguntas do `/questionar`, em três dificuldades.
 - `routing.py` — roteamento de chamadas à Ram e à Echidna.
-- `tests/` — 379 testes locais (pytest ou unittest).
+- `tests/` — 405 testes locais (pytest ou unittest).
 - `supabase/` — esquema e migrações do banco, versionados.
 
 ## Variáveis obrigatórias
@@ -107,19 +108,21 @@ para os IDs de `ADMIN_USER_IDS`.
 | `/ranking` | Quem mais conversa com ela |
 | `/aniversario [DD/MM]` | Registra (a personagem te menciona e promete lembrar) ou consulta o seu aniversário |
 | `/presente <item>` | Dá um presente a ela |
-| `/aposta <pergunta>` | Ela dá a opinião dela sobre uma pergunta |
 | `/carta` | Ela escreve uma carta curta para você |
 | `/fofoca <membro>` | Ela comenta outro membro do servidor, na frente de todos |
 | `/laboratorio` | *(só Echidna)* Onde ela está, e a atmosfera do Castelo agora |
-| `/explicar <termo>` | *(só Echidna)* Ela explica um conceito do mundo dela |
 | `/carta <tema>` | *(só Echidna)* Uma carta dela — termina em "E." |
 | `/observacoes` | *(só Echidna)* O que ela já concluiu sobre você |
 | `/experimento` | *(só Echidna)* As perguntas que ela fez e o que você respondeu |
 | `/conselho <pergunta>` | *(só Echidna)* Abre o menu das seis bruxas |
+| `/questionar` | *(só Echidna)* Pergunta de Re:Zero até o arco 6; fica mais difícil conforme você acerta |
 | `/satella` `/minerva` `/daphne` `/typhon` `/carmilla` `/sekhmet` | *(só Echidna)* Consulta uma bruxa direto |
 
-`/aposta` e `/carta` gastam uma chamada de IA e têm freio: `/aposta` libera a
-cada 10 minutos por pessoa, `/carta` a cada 30 minutos.
+`/carta` gasta uma chamada de IA e tem freio de 30 minutos por pessoa.
+
+`/questionar` **não gasta IA**: as perguntas e as correções vêm do código
+(`echidna_quiz.py`). A dificuldade sobe sozinha — 2 acertos seguidos no fácil,
+3 no médio — e errar só desconta um acerto da sequência.
 
 `/relacao` mostra apenas a faixa (próximas, desgastadas, hostis…) e o número de
 conversas. Os números de confiança, afinidade e irritação só aparecem no

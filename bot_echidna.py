@@ -62,6 +62,71 @@ def _is_addressed(message, ctx):
     return True, "mensagem no canal dela"
 
 
+def _check_quiz_answer(ctx, user_id, conteudo):
+    """Corrige a resposta do /questionar e sobe de nível quando merece.
+
+    Roda antes de tudo: se há pergunta aberta, a mensagem da pessoa é a
+    resposta dela, não conversa.
+    """
+    import echidna_quiz
+
+    memory = ctx["memory_echidna"]
+    estado = memory.get_quiz(user_id)
+    aberta = estado.get("asked_question")
+    if not aberta:
+        return None
+
+    dificuldade = str(estado.get("difficulty") or "facil")
+    pergunta = next(
+        (q for q in echidna_quiz.questions_for(dificuldade) if q[0] == aberta),
+        None,
+    )
+    if pergunta is None:
+        # Pergunta órfã (nível mudou, pergunta sumiu): limpa e segue.
+        memory.save_quiz(user_id, asked_question=None)
+        return None
+
+    escolha = echidna_quiz.parse_answer(conteudo, pergunta)
+    if escolha is None:
+        # Não é resposta de quiz: pode ser alguém conversando. Não pune.
+        return None
+
+    acertou = escolha == echidna_quiz.correct_index(pergunta)
+    resultado = echidna_quiz.apply_result(
+        dificuldade, int(estado.get("streak") or 0),
+        int(estado.get("best_streak") or 0), acertou,
+    )
+    vistas = list(estado.get("seen") or [])
+    if pergunta[0] not in vistas:
+        vistas.append(pergunta[0])
+
+    memory.save_quiz(
+        user_id,
+        difficulty=resultado["difficulty"],
+        streak=resultado["streak"],
+        best_streak=resultado["best_streak"],
+        correct=int(estado.get("correct") or 0) + (1 if acertou else 0),
+        wrong=int(estado.get("wrong") or 0) + (0 if acertou else 1),
+        asked_question=None,
+        seen=vistas,
+    )
+    print(f"[QUIZ] Echidna: {'acertou' if acertou else 'errou'} "
+          f"({dificuldade}); agora {resultado['difficulty']}.")
+
+    # Ela comenta o resultado na mesma hora, sem gastar IA.
+    return {
+        "reaction": echidna_quiz.reaction(acertou, pergunta),
+        "score": echidna_quiz.score_line(
+            resultado["difficulty"],
+            int(estado.get("correct") or 0) + (1 if acertou else 0),
+            int(estado.get("wrong") or 0) + (0 if acertou else 1),
+            resultado["streak"],
+        ),
+        "subiu": resultado["difficulty"] != dificuldade,
+        "acertou": acertou,
+    }
+
+
 def _after_reply(ctx, user_id, message, answer):
     """O que fica registrado depois de cada resposta.
 
@@ -213,6 +278,17 @@ async def handle_echidna_message(message, ctx):
 
     async with channel_lock, lock:
         try:
+            # O quiz vem antes da IA: se há pergunta aberta, esta mensagem é a
+            # resposta, e ela deve ser corrigida antes de qualquer fala.
+            stage = "quiz: corrigir resposta pendente"
+            quiz_feedback = None
+            try:
+                quiz_feedback = await asyncio.to_thread(
+                    _check_quiz_answer, ctx, user_id, message.content
+                )
+            except Exception as error:
+                print("[QUIZ] Echidna: falha ao avaliar:", type(error).__name__)
+
             stage = "Supabase/memória: salvar mensagem e relacionamento"
             await asyncio.to_thread(
                 ctx["memory_echidna"].save_message,
@@ -271,6 +347,26 @@ async def handle_echidna_message(message, ctx):
             print(f"[TEMPO] Echidna: geração/contexto={time.monotonic() - generation_started:.2f}s.")
 
             stage = "Discord: envio da resposta"
+            if quiz_feedback:
+                # O quiz responde sozinho: é correção, não conversa. Não gasta
+                # IA e não vira fala da Echidna.
+                texto = quiz_feedback["reaction"]
+                if quiz_feedback.get("subiu"):
+                    texto += "\n\n_Vamos ver se você continua assim. Subi o nível._"
+                texto += "\n\n" + quiz_feedback["score"]
+                await _send_character_reply(message, texto[:1900])
+                response_sent = True
+                print("[QUIZ] Echidna: correção enviada; IA não foi chamada.")
+                await asyncio.to_thread(
+                    ctx["memory_echidna"].save_message,
+                    user_id, "assistant", texto, channel_id,
+                )
+                _after_reply(ctx, user_id, message, texto)
+                ctx["echidna_message_counts"][user_id] = (
+                    ctx["echidna_message_counts"].get(user_id, 0) + 1
+                )
+                return
+
             await _send_character_reply(message, answer[:1900])
             response_sent = True
             print("[SUCESSO] Echidna respondeu ao usuário.")

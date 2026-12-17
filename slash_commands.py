@@ -212,21 +212,20 @@ async def _run_ai_command(interaction, ctx: dict, character: str, command: str,
     except Exception:
         pass
 
-    if command == "aposta":
-        prompt = (
-            f"Pergunta do membro: {pergunta[:300]}\n\n"
-            f"Responda em no máximo 3 frases, na voz de {label}: dê a SUA opinião "
-            "sobre a pergunta, com convicção, como quem aposta mesmo. "
-            "Não diga que é uma IA. Não peça permissão."
-        )
-        temperature = 0.9
-    else:
+    if command == "carta":
         prompt = (
             "Escreva uma carta curta (até 5 frases) para esta pessoa. "
             "Comece com um vocativo e termine com uma despedida, na voz da personagem. "
             "Sem listas, sem explicações."
         )
         temperature = 0.85
+    else:
+        prompt = (
+            f"Pergunta do membro: {pergunta[:300]}\n\n"
+            f"Responda em no máximo 3 frases, na voz de {label}. "
+            "Não diga que é uma IA. Não peça permissão."
+        )
+        temperature = 0.9
 
     from providers import call_ai
     try:
@@ -507,11 +506,6 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             text = "Não consegui registrar o presente agora."
         await interaction.followup.send(text[:1900], ephemeral=False)
 
-    async def aposta(interaction: discord.Interaction, pergunta: str):
-        await interaction.response.defer(ephemeral=False)
-        text = await _run_ai_command(interaction, ctx, character, "aposta", pergunta)
-        await interaction.followup.send(text[:1900], ephemeral=False)
-
     async def carta(interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=False)
         text = await _run_ai_command(interaction, ctx, character, "carta", "")
@@ -551,13 +545,6 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         )
         await interaction.followup.send(texto[:1900])
 
-    async def explicar(interaction: discord.Interaction, termo: str):
-        await interaction.response.defer(ephemeral=False)
-        await interaction.followup.send(
-            interactions.echidna_explain(termo)[:1900],
-            allowed_mentions=discord.AllowedMentions.none(),
-        )
-
     callbacks = {
         "resetar_conversa": resetar_conversa,
         "limpar_memoria": limpar_memoria,
@@ -576,7 +563,6 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         "ranking": ranking,
         "aniversario": aniversario,
         "presente": presente,
-        "aposta": aposta,
         "carta": carta,
         "fofoca": fofoca,
     }
@@ -771,6 +757,58 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         _callback.__name__ = bruxa
         return _callback
 
+    async def questionar(interaction: discord.Interaction):
+        """Ela faz uma pergunta de Re:Zero até o arco 6 e espera a resposta."""
+        await interaction.response.defer(ephemeral=False)
+        import echidna_quiz
+
+        memory = _memory_for(character, ctx)
+        user_id = str(interaction.user.id)
+        try:
+            estado = await asyncio.to_thread(memory.get_quiz, user_id)
+        except Exception as error:
+            print(f"[QUIZ] Echidna: falha ao carregar placar: {type(error).__name__}")
+            await interaction.followup.send(
+                "Meu caderno de perguntas se perdeu. Tente de novo depois.",
+                ephemeral=False,
+            )
+            return
+
+        dificuldade = str(estado.get("difficulty") or "facil")
+        vistas = list(estado.get("seen") or [])
+        pergunta = echidna_quiz.pick_question(dificuldade, vistas)
+
+        # Esgotou o nível: sobe, ou avisa que acabou.
+        if pergunta is None:
+            subiu = echidna_quiz.next_difficulty(dificuldade, 99)
+            if subiu != dificuldade:
+                dificuldade = subiu
+                vistas = []
+                pergunta = echidna_quiz.pick_question(dificuldade, vistas)
+            if pergunta is None:
+                await interaction.followup.send(
+                    "Você respondeu tudo o que eu tinha. Não sobrou pergunta "
+                    "neste nível — e eu não vou inventar.",
+                    ephemeral=False,
+                )
+                return
+
+        try:
+            await asyncio.to_thread(
+                memory.save_quiz, user_id,
+                difficulty=dificuldade, asked_question=pergunta[0],
+            )
+        except Exception as error:
+            print(f"[QUIZ] Echidna: falha ao salvar pergunta: {type(error).__name__}")
+
+        total = int(estado.get("correct") or 0) + int(estado.get("wrong") or 0) + 1
+        texto = echidna_quiz.format_question(dificuldade, pergunta, total)
+        texto += (
+            "\n\n_Responda com o número. A resposta vai na sua próxima "
+            "mensagem, aqui no canal._"
+        )
+        await interaction.followup.send(texto[:1900], ephemeral=False)
+
     async def observacoes(interaction: discord.Interaction):
         """O que ela já concluiu sobre você."""
         await interaction.response.defer(ephemeral=False)
@@ -799,10 +837,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         # Exclusivos dela: laboratório, glossário, carta, experimento, conselho
         # e observações.
         callbacks["laboratorio"] = laboratorio
-        callbacks["explicar"] = explicar
         callbacks["experimento"] = experimento
         callbacks["observacoes"] = observacoes
         callbacks["conselho"] = conselho
+        callbacks["questionar"] = questionar
         for _bruxa in ("satella", "minerva", "daphne", "typhon", "carmilla", "sekhmet"):
             callbacks[_bruxa] = _atalho_de(_bruxa)
         callbacks["carta"] = carta_echidna
@@ -854,14 +892,13 @@ DESCRIPTIONS = {
     "ranking": "Quem mais conversa com a personagem",
     "aniversario": "Registra ou consulta o seu aniversário (DD/MM)",
     "presente": "Dá um presente à personagem",
-    "aposta": "A personagem dá a opinião dela sobre uma pergunta",
     "carta": "A personagem escreve uma carta curta para você",
     "fofoca": "Ela comenta outro membro do servidor na frente de todos",
     "laboratorio": "Onde a Echidna está e o que ela estava fazendo",
-    "explicar": "A Echidna explica um conceito do mundo dela",
     "experimento": "As perguntas que a Echidna fez e o que você respondeu",
     "observacoes": "O que a Echidna já concluiu sobre você",
     "conselho": "Escolha uma das outras bruxas para consultar",
+    "questionar": "A Echidna faz uma pergunta de Re:Zero — e fica mais difícil",
     "satella": "Pergunte à Satella, a Bruxa da Inveja",
     "minerva": "Pergunte à Minerva, a Bruxa da Ira",
     "daphne": "Pergunte à Daphne, a Bruxa da Gula",
@@ -903,10 +940,6 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
     discord.app_commands.describe(
         membro="Quem ela deve comentar"
     )(callbacks["fofoca"])
-    discord.app_commands.describe(
-        pergunta="Sobre o que ela deve dar a opinião dela"
-    )(callbacks["aposta"])
-
     if "conselho" in callbacks:
         discord.app_commands.describe(
             pergunta="O que você quer perguntar (escolha a bruxa no menu)"
@@ -921,20 +954,6 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
         discord.app_commands.describe(
             tema="Do que a carta trata (opcional)"
         )(callbacks["carta"])
-
-    if "explicar" in callbacks:
-        async def _terms(current: discord.Interaction, text: str):
-            text = (text or "").casefold()
-            return [
-                discord.app_commands.Choice(name=term, value=term)
-                for term in interactions.echidna_explain_choices()
-                if text in term.casefold()
-            ][:25]
-
-        discord.app_commands.describe(
-            termo="O que você quer que ela explique"
-        )(callbacks["explicar"])
-        discord.app_commands.autocomplete(termo=_terms)(callbacks["explicar"])
 
     print(f"[SLASH] {len(callbacks)} comandos registrados para {label}.")
 

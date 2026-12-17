@@ -375,3 +375,31 @@ A figurinha **não é reação: é pausa.** O prompt só autoriza quando uma des
 
 Fora isso, `false`. Nunca em lore, explicação ou despedida. O cooldown é de
 3 minutos, então um `true` que não sai não se perde.
+
+## 13. O /questionar
+
+`echidna_quiz.py`: 40 perguntas de Re:Zero **até o arco 6**, em três níveis
+(fácil 12, média 14, difícil 14). Tabela `echidna_quiz`, uma linha por pessoa.
+
+**Como sobe:** 2 acertos seguidos no fácil, 3 no médio. Ao subir, a sequência
+zera — a exigência mudou. Errar não derruba de nível: desconta um acerto da
+sequência. Derrubar alguém por um erro faz o quiz parecer punição, e ela não
+pune; ela mede.
+
+**A correção vem antes da IA.** `_check_quiz_answer()` roda no início do
+`handle_echidna_message`, antes de gerar a resposta. Se há pergunta aberta e a
+mensagem é um número, é resposta de quiz: ele corrige, responde na hora e
+**não chama o modelo**. Se não for um número, é conversa normal e nada
+acontece — ninguém é punido por mudar de assunto.
+
+**O mesmo filtro de spoiler da wiki vale aqui**, e o teste
+`test_nothing_after_arc_6` varre enunciado e alternativas procurando Vollachia,
+Plêiades, Sphinx, Pandora e o resto.
+
+**Removidos:** `/aposta` (gastava IA e era igual às outras) e `/explicar` (o
+glossário fixo saiu; a busca na wiki e o `/questionar` cobrem o mesmo terreno
+melhor).
+
+**`/provacao`** — três desafios seguidos, como no Santuário. Pensado, não
+feito: precisa decidir o que é o desafio, o que se perde ao falhar e o que se
+ganha ao passar.
