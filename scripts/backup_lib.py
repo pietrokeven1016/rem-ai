@@ -38,6 +38,8 @@ TABLES: dict[str, str | None] = {
     "emotional_memories": None,
     "lasting_consequences": None,
     "open_threads": None,
+    "world_state": "character,state_key",
+    "world_events": None,
 }
 
 # Tamanho de página ao ler; o Supabase limita quantas linhas devolve.

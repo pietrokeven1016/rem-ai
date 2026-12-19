@@ -9,6 +9,8 @@ O esquema do banco agora está versionado aqui. Antes, o README mandava executar
 | `migracao_v7.sql` | Projeto **já existente**. Aditivo: cria as tabelas de promessas e diários, garante as colunas novas e adiciona as restrições de intervalo. Não apaga nada. |
 | `seguranca_opcional.sql` | Opcional, para bancos antigos. Revoga o acesso de `anon`/`authenticated` a tudo. Leia o aviso dentro do arquivo antes. |
 | `remover_rem_shared_memory.sql` | Opcional. Apaga a tabela `rem_shared_memory`, que o código não usa mais. Confira o conteúdo antes: não tem rollback. |
+| `migracao_v16.sql` | Cria a tabela-base de relacionamentos românticos entre Rem/Ram e membros. |
+| `migracao_v17.sql` | Depois da v16: acrescenta preferências/estado narrativo e cria a tabela isolada de memórias românticas. |
 
 Todos são idempotentes: podem ser executados mais de uma vez sem erro.
 
@@ -154,3 +156,33 @@ Devem aparecer as 4 tabelas.
 ```
 
 Só administração.
+
+## Migração v14/v15 — Memória de Continuidade Global
+
+Rode `migracao_v15.sql` no SQL Editor, depois da v13. É aditiva e idempotente e
+serve nos dois casos: se você já tinha rodado a `migracao_v14.sql`, ela só
+acrescenta colunas; se nunca rodou, ela cria as tabelas sozinha.
+
+Tabelas: `world_state` (situações atuais da personagem) e `world_events`
+(histórico permanente, com origem automática ou manual, status pendente/ativo,
+marcos fixados e o trecho que comprova cada fato).
+
+```sql
+select table_name, column_name from information_schema.columns
+where table_schema = 'public'
+  and table_name in ('world_state', 'world_events')
+  and column_name in ('source', 'status', 'pinned', 'fingerprint')
+order by table_name, column_name;
+```
+
+Devem aparecer 5 linhas. Sem a v15 o bot continua funcionando normalmente: a
+continuidade global fica vazia e a captura automática avisa no log e não grava.
+
+Se você rodou a "v14" da outra versão do projeto (tabelas
+`character_world_events` e `character_world_state`), o bot atual não lê essas
+tabelas. Confira o conteúdo e, se quiser, apague com
+`remover_tabelas_world_antigas.sql`.
+
+## Romance e memória do casal
+
+Para bancos já existentes, execute `migracao_v16.sql` e depois `migracao_v17.sql`. A v17 preserva as linhas atuais de `romance_state` e cria `romance_memories`, separada das memórias gerais. A limpeza individual de memória também apaga os dados românticos da personagem correspondente.

@@ -9,6 +9,8 @@ with esperadas(nome) as (
         -- v8
         ('emotional_memories'), ('lasting_consequences'), ('open_threads'),
         ('channel_members'),
+        -- v14/v15
+        ('world_state'), ('world_events'),
         -- v9
         ('gifts'), ('command_cooldowns'),
         -- base do bot
@@ -56,6 +58,27 @@ order by table_name, column_name;
 -- Esperado: 8 linhas.
 
 -- =========================================================
+-- 3b. COLUNAS DA v15 (continuidade global com captura automática)
+-- =========================================================
+select table_name, column_name
+from information_schema.columns
+where table_schema = 'public'
+  and (
+        (table_name = 'world_events'
+         and column_name in ('source', 'status', 'event_type', 'pinned',
+                             'subject_user_id', 'subject_name', 'evidence',
+                             'fingerprint', 'source_channel_id',
+                             'source_message_id', 'proposed_label',
+                             'proposed_value'))
+     or (table_name = 'world_state'
+         and column_name in ('source', 'subject_user_id', 'subject_name'))
+      )
+order by table_name, column_name;
+
+-- Esperado: 15 linhas (12 em world_events + 3 em world_state).
+-- Se vier menos, rode supabase/migracao_v15.sql.
+
+-- =========================================================
 -- 4. CONTAGEM DE LINHAS POR TABELA
 -- =========================================================
 select 'user_relationships' as tabela, count(*) as linhas from public.user_relationships
@@ -69,6 +92,8 @@ union all select 'channel_members', count(*) from public.channel_members
 union all select 'sisters_shared_memory', count(*) from public.sisters_shared_memory
 union all select 'gifts', count(*) from public.gifts
 union all select 'command_cooldowns', count(*) from public.command_cooldowns
+union all select 'world_state', count(*) from public.world_state
+union all select 'world_events', count(*) from public.world_events
 order by tabela;
 
 -- Se alguma linha der erro de "relation does not exist", é porque aquela

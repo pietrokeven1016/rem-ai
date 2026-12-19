@@ -231,8 +231,12 @@ def test_character_commands_are_registered():
         "resetar_conversa", "limpar_memoria", "confirmar_limpeza",
         "cancelar_limpeza", "sem_mencoes", "aceitar_mencoes",
         "minhas_promessas", "perfil", "diario", "humor", "relacao",
-        "consequencias", "assuntos", "timeline", "ranking", "aniversario",
+        "consequencias", "assuntos", "timeline", "ranking", "ranking_afinidade",
+        "aniversario",
         "presente", "carta", "fofoca",
+        "namorar", "terminar", "status_namoro", "nosso_resumo", "album",
+        "apelido", "surpresa", "reconciliar", "preferencias_casal",
+        "primeiras_vezes", "tempo_juntos", "encontro",
     }
 
 
@@ -253,7 +257,7 @@ def test_admin_commands_are_registered():
     names = {command.name for command in tree.get_commands()}
     assert names == {
         "admin_relacoes", "admin_ajustar_relacao", "admin_painel",
-        "admin_esquecer_membro", "admin_status",
+        "admin_esquecer_membro", "admin_status", "admin_romance",
     }
 
 
@@ -290,9 +294,32 @@ def test_rem_tree_holds_character_and_admin_commands():
     slash.register_character_commands(tree, "rem", ctx)
     slash.register_admin_commands(tree, ctx)
     names = {command.name for command in tree.get_commands()}
-    assert len(names) == 24  # 19 de personagem + 5 de administração
+    assert len(names) == 38  # 32 de personagem + 6 de administração
     assert "admin_relacoes" in names
     assert "perfil" in names
+    assert "ranking_afinidade" in names
+
+
+def test_ranking_afinidade_slash_command_returns_ranking():
+    import asyncio
+    import discord
+
+    class MemoryWithAffinity(FakeMemory):
+        def get_affinity_ranking(self, limit=10):
+            return [
+                {"display_name": "Pietro", "interaction_count": 12, "affinity_score": 91, "trust_score": 70},
+                {"display_name": "Ana", "interaction_count": 8, "affinity_score": 65, "trust_score": 55},
+            ]
+
+    client = discord.Client(intents=discord.Intents.none())
+    tree = discord.app_commands.CommandTree(client)
+    ctx = {"memory": MemoryWithAffinity(), "memory_ram": MemoryWithAffinity(), "promises": FakePromises()}
+    slash.register_character_commands(tree, "rem", ctx)
+    cmd = next(c for c in tree.get_commands() if c.name == "ranking_afinidade")
+    interaction = _fake_interaction()
+    asyncio.run(cmd.callback(interaction))
+    assert "Ranking de afinidade com a Rem" in interaction.answer()
+    assert "Pietro — afinidade 91/100" in interaction.answer()
 
 
 # ---------------------------------------------------------------------
@@ -416,6 +443,8 @@ def test_memory_select_includes_birthday_columns():
 PRIVATE_COMMANDS = {
     "resetar_conversa", "limpar_memoria", "confirmar_limpeza",
     "cancelar_limpeza", "sem_mencoes", "aceitar_mencoes",
+    "status_namoro", "nosso_resumo", "album", "apelido",
+    "reconciliar", "preferencias_casal", "primeiras_vezes", "tempo_juntos",
 }
 
 

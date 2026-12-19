@@ -547,11 +547,23 @@ def test_sticker_ids_are_distinct():
     assert len(ids) == 3
 
 
+def _source_generate_echidna_response() -> str:
+    """Lê o código-fonte de generate_echidna_response sem importar main.py."""
+    import ast
+    from pathlib import Path
+
+    main_path = Path(__file__).resolve().parents[1] / "main.py"
+    source = main_path.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "generate_echidna_response":
+            return ast.get_source_segment(source, node) or ""
+    raise AssertionError("generate_echidna_response não encontrada em main.py")
+
+
 def test_prompt_tells_her_when_to_use_the_sticker():
     """Sem regra, o modelo marca use_sticker em tudo ou em nada."""
-    import inspect
-    import main
-    fonte = inspect.getsource(main.generate_echidna_response)
+    fonte = _source_generate_echidna_response()
     assert "QUANDO USAR A FIGURINHA" in fonte
     assert "Na dúvida, false" in fonte
 
@@ -608,8 +620,6 @@ def test_analysis_context_asks_for_the_sticker():
 
 def test_prompt_allows_the_sticker_when_analysing():
     """A figurinha tem dois motivos: esperar e analisar."""
-    import inspect
-    import main
-    fonte = inspect.getsource(main.generate_echidna_response)
+    fonte = _source_generate_echidna_response()
     assert "pediu um julgamento" in fonte.casefold()
     assert "OFEREÇA O CHÁ NESTA RESPOSTA" in fonte

@@ -427,9 +427,82 @@ alter table public.ram_user_relationships
 
 
 -- =====================================================================
+-- 7b. Continuidade Global (v14 + v15)
+-- =====================================================================
+-- A história da própria personagem. Ver migracao_v15.sql para o significado
+-- de cada coluna.
+
+create table if not exists public.world_state (
+    character    text        not null
+                 check (character in ('rem', 'ram', 'echidna')),
+    state_key    text        not null,
+    label        text        not null default '',
+    state_value  text        not null,
+    audience     text        not null default 'sisters'
+                 check (audience in ('self', 'sisters', 'all')),
+    source       text        not null default 'admin'
+                 check (source in ('admin', 'auto')),
+    subject_user_id text,
+    subject_name text        not null default '',
+    created_at   timestamptz not null default now(),
+    updated_at   timestamptz not null default now(),
+    primary key (character, state_key)
+);
+
+create table if not exists public.world_events (
+    id             bigint generated always as identity primary key,
+    character      text        not null
+                   check (character in ('rem', 'ram', 'echidna')),
+    summary        text        not null,
+    audience       text        not null default 'sisters'
+                   check (audience in ('self', 'sisters', 'all')),
+    source         text        not null default 'admin'
+                   check (source in ('admin', 'auto')),
+    status         text        not null default 'active'
+                   check (status in ('active', 'pending')),
+    event_type     text        not null default 'other',
+    pinned         boolean     not null default false,
+    subject_user_id text,
+    subject_name   text        not null default '',
+    evidence       text        not null default '',
+    fingerprint    text,
+    source_channel_id text,
+    source_message_id text,
+    proposed_label text,
+    proposed_value text,
+    share_count    integer     not null default 0,
+    last_shared_at timestamptz,
+    created_at     timestamptz not null default now()
+);
+
+create index if not exists idx_world_events_recent
+    on public.world_events (created_at desc);
+create index if not exists idx_world_events_character
+    on public.world_events (character, created_at desc);
+create index if not exists idx_world_events_pinned
+    on public.world_events (created_at desc) where pinned;
+create index if not exists idx_world_events_pending
+    on public.world_events (created_at desc) where status = 'pending';
+create index if not exists idx_world_events_subject
+    on public.world_events (subject_user_id) where subject_user_id is not null;
+create index if not exists idx_world_state_subject
+    on public.world_state (subject_user_id) where subject_user_id is not null;
+create unique index if not exists ux_world_events_fingerprint
+    on public.world_events (fingerprint) where fingerprint is not null;
+
+alter table public.world_state  enable row level security;
+alter table public.world_events enable row level security;
+revoke all on public.world_state  from anon, authenticated;
+revoke all on public.world_events from anon, authenticated;
+grant all on public.world_state  to service_role;
+grant all on public.world_events to service_role;
+grant usage, select on all sequences in schema public to service_role;
+
+
+-- =====================================================================
 -- 8. Fim
 -- =====================================================================
--- Conferência rápida: deve listar 17 tabelas + 1 view.
+-- Conferência rápida: deve listar 19 tabelas + 1 view.
 --
 --   select table_name from information_schema.tables
 --   where table_schema = 'public' order by table_name;
