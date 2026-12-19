@@ -52,6 +52,8 @@ import promises
 import conversation_context
 import context_cache
 import social_memory
+import world_continuity
+import world_capture
 import diary
 from social_memory import capture_mentioned_social_claims
 from commands import (
@@ -131,6 +133,8 @@ def _shared_ctx():
         "ram_bot": ram_bot,
         "echidna_bot": echidna_bot,
         "memory_echidna": memory_echidna,
+        "capture_world_continuity": capture_world_continuity,
+        "world_visibility_for_message": world_visibility_for_message,
         "ECHIDNA_CHANNEL_NAME": ECHIDNA_CHANNEL_NAME,
         "echidna_message_counts": echidna_message_counts,
         "echidna_user_locks": echidna_user_locks,
@@ -1180,6 +1184,81 @@ def _admin_memory_prompt_section(character, user_id):
     )
 
 
+def world_visibility_for_message(message):
+    """'server' só se o canal é visível ao @everyone; DMs e canais ocultos: 'private'."""
+    guild = getattr(message, "guild", None)
+    channel = getattr(message, "channel", None)
+    if guild is None or channel is None:
+        return "private"
+    everyone_role = getattr(guild, "default_role", None)
+    permissions_for = getattr(channel, "permissions_for", None)
+    if everyone_role is None or not callable(permissions_for):
+        return "private"
+    try:
+        permissions = permissions_for(everyone_role)
+        return "server" if getattr(permissions, "view_channel", False) else "private"
+    except Exception:
+        return "private"
+
+
+def capture_world_continuity(character, user_id, user_name, user_message,
+                             character_reply, visibility="server",
+                             channel_id=None, message_id=None):
+    """Registra acontecimentos confirmados da conversa (após a resposta enviada).
+
+    Toda a lógica e as salvaguardas estão em `world_capture`. Falhas aqui
+    nunca afetam a resposta que já foi para o Discord.
+    """
+    return world_capture.capture(
+        character, user_id, user_name, user_message, character_reply,
+        ai_call=lambda system, prompt: call_ai(
+            system, prompt, temperature=0.1, max_output_tokens=420,
+        ),
+        visibility=visibility, channel_id=channel_id, message_id=message_id,
+    )
+
+
+def _world_continuity_prompt_section(character, message="", user_id=None):
+    """Continuidade global: a vida da própria personagem, para qualquer membro.
+
+    Diferente das lembranças do painel (personagem + membro), isto não depende
+    de quem está conversando. Nunca derruba a resposta: se falhar, vem vazio.
+    """
+    try:
+        block = world_continuity.build_world_context(character, message, user_id)
+    except Exception as error:
+        print(f"[CONTINUIDADE] Falha ao montar contexto de {character}: {type(error).__name__}")
+        return ""
+    return ("\n\n" + block) if block else ""
+
+
+def _world_spontaneous_blocks(character):
+    """Contexto global + acontecimento novo que a personagem pode puxar sozinha."""
+    text = _world_continuity_prompt_section(character)
+    share_id = None
+    try:
+        hint, share_id = world_continuity.build_share_hint(character)
+    except Exception as error:
+        print(f"[CONTINUIDADE] Falha ao escolher iniciativa de {character}: {type(error).__name__}")
+        hint = ""
+    if hint:
+        text += (
+            "\n\n" + hint
+            + "\n(Este registro é real e pode ser comentado, apesar da regra de não "
+              "inventar acontecimentos pessoais.)"
+        )
+    return text, share_id
+
+
+def _mark_world_share(share_id, produced_text):
+    """Conta o comentário só se a personagem realmente escreveu algo."""
+    if not share_id:
+        return
+    clean = str(produced_text or "").strip().upper().replace(" ", "_")
+    if clean and clean not in {"SEM_NOVIDADE", "SEM_NOVIDADES", "SILÊNCIO", "ENCERRAR_CONVERSA"}:
+        world_continuity.mark_event_shared(share_id)
+
+
 def generate_response(user_id, person_name=None, social_targets=None, channel_id=None,
                       previous_relationship=None):
     user_memory = memory.get_user_memory(user_id)
@@ -1241,6 +1320,7 @@ A figurinha pensativa deve ser usada somente em reflexão, dúvida ou ponderaç�
             + user_memory[:1500]
         )
     system_prompt += _admin_memory_prompt_section("rem", user_id)
+    system_prompt += _world_continuity_prompt_section("rem", latest_message, user_id)
 
     social_context = social_memory.build_social_context("rem", social_targets, memory)
     if social_context:
@@ -1381,12 +1461,17 @@ Se não houver nada natural para dizer, retorne uma resposta vazia.
             "Use-as apenas como contexto:\n\n" + context
         )
 
-    return call_ai(
+    world_block, share_id = _world_spontaneous_blocks("rem")
+    if world_block:
+        spontaneous_prompt += world_block
+    text = call_ai(
         spontaneous_prompt,
         user_prompt,
         temperature=0.9,
         max_output_tokens=180,
     )
+    _mark_world_share(share_id, text)
+    return text
 
 
 async def choose_ping_candidate(guild):
@@ -1515,6 +1600,13 @@ Não copie nomes ou rótulos do contexto; escreva somente sua fala direta.
 Português brasileiro. Escreva apenas uma fala curta, de 1 a 3 frases.
 {ending_rule}
 """
+    # Só quem abre a conversa pode puxar um acontecimento novo da própria vida.
+    if dialogue:
+        system += _world_continuity_prompt_section(speaker.casefold())
+        share_id = None
+    else:
+        world_block, share_id = _world_spontaneous_blocks(speaker.casefold())
+        system += world_block
     prompt = (
         "Mensagens humanas recentes do canal (contexto; relatos não verificados):\n" + context
         + "\n\nMensagens anteriores de membros sobre o servidor (não provam que as alegações sejam verdadeiras):\n"
@@ -1536,6 +1628,7 @@ Português brasileiro. Escreva apenas uma fala curta, de 1 a 3 frases.
         "ENCERRAR_CONVERSA", "FIM_DA_CONVERSA", "SEM_NOVIDADE"
     ):
         return ""
+    _mark_world_share(share_id, result)
     result = strip_character_label(result)
     previous_lines = [content for _, content in dialogue[-6:]]
     if is_near_duplicate(result, previous_lines):
@@ -1651,9 +1744,18 @@ def _record_shared_server_event_locked(author_name, content, response=None, even
 
 
 def clear_shared_user_contributions(user_id):
-    """Remove mensagens e recados novos atribuídos a este usuário; preserva os demais."""
+    """Remove mensagens e recados novos atribuídos a este usuário; preserva os demais.
+
+    Também apaga o que a captura automática registrou sobre ele na
+    Continuidade Global (o que o administrador cadastrou não é tocado).
+    """
     with shared_memory_write_lock:
-        return memory_ram.remove_shared_user_contributions(user_id)
+        changed = memory_ram.remove_shared_user_contributions(user_id)
+        try:
+            world_continuity.remove_user_contributions(user_id)
+        except Exception as error:
+            print("[CONTINUIDADE] Falha ao remover dados globais do membro:", type(error).__name__)
+        return changed
 
 def _sister_mention_guide():
     """Instrui a IA a citar a irmã com a menção real do Discord."""
@@ -1686,6 +1788,7 @@ as personalidades. Produza 2 a 4 falas curtas, identificadas como Rem: e Ram:, e
 Evite repetir o trecho anterior. Máximo de 500 caracteres.
 
 """ + "\n\n" + character_personality("rem") + "\n\n" + character_personality("ram") + "\n\n" + DUO_RELATIONSHIP_GUIDE + "\n\n" + _sister_mention_guide() + "\n\n" + presence_mood.mood_prompt_line("rem") + "\n\n" + presence_mood.mood_prompt_line("ram")
+    system += "\n\n" + world_continuity.build_sisters_context()
     prompt = (
         "Mensagens recentes de membros (relatos e comentários; não são fatos verificados):\n" + recent
         + "\nAtribua cada afirmação a quem a escreveu. Não diga que vocês presenciaram, viveram ou confirmaram uma história contada por alguém.\n\nTrecho privado anterior (use somente para evitar repetir frases; NÃO é prova de fatos):\n"
@@ -1741,6 +1844,7 @@ uma discordância natural ou uma informação complementar. Não interrompa por 
 por ciúme ou apenas para repetir o que {other_name} disse. Você tem opinião própria.
 Se não houver contribuição útil, responda somente SILÊNCIO. Nunca provoque uma sequência
 de chamadas entre as irmãs. Seja breve, natural e em português brasileiro."""
+    system += _world_continuity_prompt_section(other_sister)
     prompt = (
         "Situação atual, observada nesta conversa:\n" + recent_event[:700]
         + "\n\nUse somente esta situação e os fatos canônicos da personagem. "
@@ -2261,6 +2365,8 @@ Retorne exclusivamente JSON válido com "message" (fala natural de Echidna) e
             + image_note[:1200]
         )
 
+    system_prompt += _world_continuity_prompt_section("echidna", latest_message, user_id)
+
     social_context = social_memory.build_social_context("echidna", social_targets, memory_echidna)
     if social_context:
         system_prompt += "\n\n" + social_context
@@ -2305,6 +2411,7 @@ Retorne exclusivamente JSON válido com "message" (fala natural de Echidna) e
         "FORMATO TÉCNICO",
         "MEMÓRIA PESSOAL SOBRE ESTE MEMBRO",
         "LEMBRANÇAS CONFIRMADAS PELO ADMINISTRADOR",
+        "CONTINUIDADE GLOBAL",
         "O QUE VOCÊ JÁ CONCLUIU",
         "OBSERVAÇÕES",
         "PROMESSAS",
@@ -2402,6 +2509,7 @@ A figurinha de deboche deve ser usada somente quando a fala realmente contiver i
             + user_memory[:1500]
         )
     system_prompt += _admin_memory_prompt_section("ram", user_id)
+    system_prompt += _world_continuity_prompt_section("ram", latest_message, user_id)
 
     social_context = social_memory.build_social_context("ram", social_targets, memory_ram)
     if social_context:
@@ -2537,13 +2645,18 @@ Se não houver assunto natural, retorne exatamente SEM_NOVIDADE.
 """
     if target_relationship:
         prompt += "\n\n" + describe_ram_relationship(target_relationship)
-    return call_ai(
+    world_block, share_id = _world_spontaneous_blocks("ram")
+    if world_block:
+        prompt += world_block
+    text = call_ai(
         prompt,
         "Mensagens recentes, somente como contexto:\n" + context
         + "\n\nEscreva somente a mensagem de Ram.",
         temperature=0.82,
         max_output_tokens=140,
     )
+    _mark_world_share(share_id, text)
+    return text
 
 
 @ram_bot.event

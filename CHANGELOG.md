@@ -1,5 +1,38 @@
 # Changelog — Rem & Ram AI
 
+## v15 — continuidade global com captura automática e painel completo
+
+- Nova captura automática (`world_capture.py`): depois de responder, a personagem
+  pode registrar acontecimentos duradouros da conversa. Exige confirmação na
+  própria resposta e um trecho literal como evidência; perguntas, brincadeiras,
+  hipóteses e fatos do cânone de Re:Zero são descartados.
+- Registros têm origem (`admin` ou `auto`) e status (`active` ou `pending`). Uma
+  situação definida pelo administrador nunca é sobrescrita pela captura: a
+  mudança vira um registro pendente. `WORLD_AUTO_APPROVAL=1` exige aprovação para tudo.
+- Painel `/painel > Continuidade global`: ver, editar texto, mudar audiência,
+  fixar/soltar marcos, aprovar/rejeitar pendentes e remover; detalhes mostram a
+  evidência de cada registro automático.
+- Marcos fixados (`pinned`): namoros, términos, noivados, casamentos e grandes
+  mudanças voltam sempre ao prompt, mesmo antigos. Acontecimentos em que o
+  membro que está conversando participou também voltam.
+- Privacidade: DMs, canais invisíveis ao @everyone e segredos ficam com audiência
+  `self`. A audiência padrão das capturas em canais públicos segue a personagem
+  (irmãs para Rem/Ram, só ela para a Echidna) e pode ser alterada com `WORLD_AUTO_AUDIENCE`.
+- Quando um membro limpa a própria memória, o que a captura registrou sobre ele é
+  apagado (o que o administrador cadastrou é preservado).
+- Repetições são evitadas por impressão digital do fato e por comparação com a
+  situação atual; há intervalo mínimo entre análises (`WORLD_CAPTURE_COOLDOWN`).
+- O bloco de continuidade tem teto de tamanho no prompt (3.800 caracteres).
+- Adicionados `supabase/migracao_v15.sql` e `supabase/remover_tabelas_world_antigas.sql`;
+  `schema.sql` e `verificar_banco.sql` passam a incluir `world_state` e `world_events`.
+
+## v14 — memória de continuidade global
+
+- Adicionado `world_continuity.py` e as tabelas `world_state` e `world_events`.
+- Situação atual por personagem e histórico permanente; Rem, Ram e Echidna
+  consultam o que lhes é visível pela audiência (`self`, `sisters`, `all`).
+- Iniciativa própria: acontecimentos novos podem ser comentados espontaneamente.
+
 ## v7 — convivência e continuidade
 
 - Adicionado humor por horário/dia por meio de `presence_mood.py`, sem chamada extra de IA.

@@ -1,196 +1,182 @@
-# Rem & Ram AI — v7
+# Esquema do Supabase — Rem & Ram AI
 
-Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas no mesmo processo Python. A v7 acrescenta humor/status por horário, memória social atribuída, acompanhamento de promessas, diários privados por personagem e recados bidirecionais.
-
-## Arquivos principais
-
-- `main.py` — composição e inicialização dos bots.
-- `bot_rem.py` / `bot_ram.py` / `bot_echidna.py` — handlers separados por conta.
-- `providers.py` — Gemini, Groq, Cloudflare e OpenRouter com fallback.
-- `memory.py` / `memory_ram.py` / `memory_echidna.py` — fachadas das memórias individuais.
-- `memory_store.py` — implementação comum parametrizada.
-- `character_voice.py` — identidade e personalidade.
-- `relationship_engine.py` — classificação local de relacionamentos.
-- `social_memory.py` — relatos sociais atribuídos.
-- `promises.py` — promessas e follow-ups.
-- `diary.py` — diários privados.
-- `presence_mood.py` — humor e status por horário, sem chamada extra de IA.
-- `stickers.py` — envio nativo de stickers e cooldowns independentes.
-- `spontaneous.py` — conversas, pings e follow-ups agendados.
-- `commands.py` / `admin_memory_panel.py` — comandos administrativos e painel interativo de memórias.
-- `echidna_lore.py` — as outras bruxas, a atmosfera do Castelo, o chá, as cartas e as omissões da Echidna (texto pronto, sem IA).
-- `lore_search.py` — busca na wiki de Re:Zero, filtrada pelo arco 6.
-- `echidna_quiz.py` — o banco de perguntas do `/questionar`, em três dificuldades.
-- `routing.py` — roteamento de chamadas à Ram e à Echidna.
-- `tests/` — 438 testes locais (pytest ou unittest).
-- `supabase/` — esquema e migrações do banco, versionados.
-
-## Variáveis obrigatórias
-
-- `DISCORD_TOKEN`
-- `RAM_DISCORD_TOKEN`
-- `SUPABASE_URL`
-- `SUPABASE_SECRET_KEY`
-- Pelo menos um provedor: `GEMINI_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`, ou `OPENROUTER_API_KEY`.
-
-## Variáveis opcionais
-
-- `CHANNEL_NAME` — padrão `sala-da-rem`.
-- `ECHIDNA_CHANNEL_NAME` — canal exclusivo da Echidna, padrão `castelo-dos-sonhos`.
-- `ECHIDNA_DISCORD_TOKEN` — token da Echidna. **Opcional**: sem ele a Echidna
-  não sobe e Rem e Ram seguem normalmente.
-- `TIMEZONE` — padrão `America/Sao_Paulo`.
-- `DIARY_HOUR` — padrão `23` (hora local para gerar diário).
-- `ADMIN_USER_IDS` — IDs Discord com acesso aos comandos administrativos, separados por vírgula. Se vazio, vale o proprietário padrão do código.
-- `GEMINI_MODEL` — padrão `gemini-3.1-flash-lite`.
-- `GROQ_MODEL` — padrão `openai/gpt-oss-20b`.
-- `CLOUDFLARE_MODEL` — padrão `@cf/meta/llama-3.1-8b-instruct-fast`.
-- `OPENROUTER_MODEL` — padrão `openrouter/free`.
-
-Nunca coloque valores secretos no GitHub.
-
-## Supabase — obrigatório antes do deploy
-
-O esquema agora está versionado na pasta `supabase/`:
+O esquema do banco agora está versionado aqui. Antes, o README mandava executar
+`supabase_migration_v7.sql`, mas nenhum `.sql` existia no repositório.
 
 | Arquivo | Quando usar |
 |---|---|
-| `supabase/schema.sql` | Projeto novo, do zero: cria as 12 tabelas, a view, os triggers e a segurança. |
-| `supabase/migracao_v7.sql` | Projeto já existente: aditivo, cria promessas e diários, garante colunas e restrições 0–100. Não apaga nada. |
-| `supabase/seguranca_opcional.sql` | Opcional, para bancos antigos: revoga `anon`/`authenticated` de tudo. |
+| `schema.sql` | Projeto **novo**, do zero. Cria as 12 tabelas, a view, os triggers e as políticas de segurança. |
+| `migracao_v7.sql` | Projeto **já existente**. Aditivo: cria as tabelas de promessas e diários, garante as colunas novas e adiciona as restrições de intervalo. Não apaga nada. |
+| `seguranca_opcional.sql` | Opcional, para bancos antigos. Revoga o acesso de `anon`/`authenticated` a tudo. Leia o aviso dentro do arquivo antes. |
+| `remover_rem_shared_memory.sql` | Opcional. Apaga a tabela `rem_shared_memory`, que o código não usa mais. Confira o conteúdo antes: não tem rollback. |
 
-Execute o arquivo indicado no **SQL Editor** do Supabase. Todos são idempotentes. Detalhes em `supabase/README.md`.
+Todos são idempotentes: podem ser executados mais de uma vez sem erro.
 
-## Modelos e fallback
+## Como executar
 
-Ordem: Gemini → Groq → Cloudflare Workers AI → OpenRouter. Cooldowns locais: 15 min para rate limit/quota; 60 min para falha de autenticação; 3 min para outras falhas. Cooldowns reiniciam quando o processo é reiniciado.
+1. Abra o projeto no [Supabase](https://supabase.com/dashboard) → **SQL Editor**.
+2. Cole o conteúdo do arquivo indicado e clique em **Run**.
+3. Confira no **Table Editor** se as tabelas esperadas aparecem.
 
-## Recursos principais
+## Tabelas do projeto
 
-- Memória e histórico separados por personagem.
-- Relacionamentos individuais por usuário.
-- Memória social com origem e status não verificado.
-- Promessas com lembrete e resolução por assunto.
-- Diário privado diário por personagem.
-- Humor por horário e status dinâmico.
-- Figurinhas nativas, cooldown de 3 minutos por personagem.
-- Menções espontâneas, conversas entre as irmãs e intervenções ocasionais.
-- Recados Rem → Ram e Ram → Rem.
-- Comandos administrativos restritos a `ADMIN_USER_IDS` (veja a seção de comandos).
+| Tabela | Personagem | Conteúdo |
+|---|---|---|
+| `conversation_history` | Rem | Histórico curto (máx. 60 registros por usuário) |
+| `user_memory` | Rem | Resumo de longo prazo por usuário |
+| `user_relationships` | Rem | Confiança, afinidade, irritação, pings |
+| `rem_private_diary` | Rem | Diário privado (1 entrada por dia) |
+| `social_memory` | Rem | Relatos sociais atribuídos (não verificados) |
+| `ram_conversation_history` | Ram | Histórico curto |
+| `ram_user_memory` | Ram | Resumo de longo prazo |
+| `ram_user_relationships` | Ram | Confiança, afinidade, irritação, pings |
+| `ram_social_memory` | Ram | Relatos sociais atribuídos |
+| `ram_private_diary` | Ram | Diário privado |
+| `sisters_shared_memory` | Ambas | Recados entre irmãs, episódios verificados e lembranças do `/painel` |
+| `character_promises` | Ambas | Promessas, com prazo e status |
 
-## Comandos
+Mais a view `user_relationships_visualizacao` (só leitura, para olhar no painel do Supabase; o código não a usa).
 
-### Comandos de barra (slash)
+## Segurança
 
-Todos os comandos usam `/`. Os comandos de personagem aparecem na conta de cada
-personagem: `/perfil` no bot da Rem responde como a Rem; no bot da Ram, como a
-Ram; no bot da Echidna, como a Echidna. Os comandos administrativos ficam apenas na conta da Rem e só funcionam
-para os IDs de `ADMIN_USER_IDS`.
+- O bot usa a chave **`service_role`**, que ignora RLS. É o único jeito de ler dados de todos os membros.
+- Por isso **a chave `service_role` nunca pode ir para o GitHub nem para o navegador**. Ela fica só na variável `SUPABASE_SECRET_KEY` do host.
+- Todas as tabelas têm RLS ligada e **nenhuma policy** para `anon`/`authenticated`: com a chave pública, ninguém lê nada.
+- A view usa `security_invoker = true` para não servir de atalho em volta da RLS.
 
-**Qualquer pessoa do servidor:**
+## Conferir o esquema real
 
-| Comando | O que faz |
-|---|---|
-| `/resetar_conversa` | Apaga o histórico recente, mantendo memórias permanentes e a relação |
-| `/limpar_memoria` | Inicia a limpeza de tudo o que a personagem sabe sobre você |
-| `/confirmar_limpeza` | Confirma a limpeza (vale 2 minutos) |
-| `/cancelar_limpeza` | Cancela uma limpeza aguardando confirmação |
-| `/sem_mencoes` | A personagem para de marcar você para puxar conversa |
-| `/aceitar_mencoes` | A personagem volta a poder marcar você |
-| `/minhas_promessas` | Mostra as promessas que ela acompanha para você |
-| `/perfil [membro]` | Mostra o que ela lembra de um membro (relação, marcas, assuntos) |
-| `/relacao [membro]` | Relação de um membro com ela — qualquer membro pode consultar **qualquer** membro, só a faixa |
-| `/diario` | O diário privado dela |
-| `/humor` | O que ela está fazendo agora |
-| `/consequencias` | O que ficou marcado na relação |
-| `/assuntos` | Assuntos que ficaram em aberto entre vocês |
-| `/timeline` | A história de vocês em ordem |
-| `/ranking` | Quem mais conversa com ela |
-| `/aniversario [DD/MM]` | Registra (a personagem te menciona e promete lembrar) ou consulta o seu aniversário |
-| `/presente <item>` | Dá um presente a ela |
-| `/carta` | Ela escreve uma carta curta para você |
-| `/fofoca <membro>` | Ela comenta outro membro do servidor, na frente de todos |
-| `/laboratorio` | *(só Echidna)* Onde ela está, e a atmosfera do Castelo agora |
-| `/carta <tema>` | *(só Echidna)* Uma carta dela — termina em "E." |
-| `/observacoes` | *(só Echidna)* O que ela já concluiu sobre você |
-| `/experimento` | *(só Echidna)* As perguntas que ela fez e o que você respondeu |
-| `/conselho <pergunta>` | *(só Echidna)* Abre o menu das seis bruxas |
-| `/questionar` | *(só Echidna)* Sessão de perguntas de Re:Zero até o arco 6 — continua sozinha, com botão Parar |
-| `/satella` `/minerva` `/daphne` `/typhon` `/carmilla` `/sekhmet` | *(só Echidna)* Consulta uma bruxa direto |
+Se quiser comparar o banco de produção com estes arquivos:
 
-`/carta` gasta uma chamada de IA e tem freio de 30 minutos por pessoa.
-
-`/questionar` **não gasta IA**: as perguntas e as correções vêm do código
-(`echidna_quiz.py`). A dificuldade sobe sozinha — 2 acertos seguidos no fácil,
-3 no médio — e errar só desconta um acerto da sequência.
-
-`/relacao` mostra apenas a faixa (próximas, desgastadas, hostis…) e o número de
-conversas. Os números de confiança, afinidade e irritação só aparecem no
-`/admin_relacoes`.
-
-**O que ela lembra sozinha:** além dos comandos, o contexto de cada conversa
-inclui os últimos presentes recebidos (`/presente` volta a aparecer na fala
-dela), o aniversário dela (2/2) chegando, a troca de apelido do membro, o fato
-de a irmã ter conversado com a pessoa no mesmo dia e — quando a irritação passa
-de 70 — uma pausa explícita na conversa.
-
-**Quem vê o quê:** todos os comandos de consulta respondem **no canal**, visíveis
-para qualquer membro — inclusive `/relacao`, que aceita o membro que você quiser.
-Ficam privados apenas os que mexem em configuração ou apagam dados
-(`/resetar_conversa`, `/limpar_memoria`, `/confirmar_limpeza`, `/cancelar_limpeza`,
-`/sem_mencoes`, `/aceitar_mencoes`) e os de administração.
-
-**Somente administração:**
-
-| Comando | O que faz |
-|---|---|
-| `/admin_painel` | Abre o painel privado de memórias de Rem e Ram |
-| `/admin_relacoes [membro]` | Confiança, afinidade, irritação e interações |
-| `/admin_ajustar_relacao` | Soma um valor a confiança, afinidade ou irritação |
-| `/admin_esquecer_membro` | Apaga tudo o que as personagens sabem de um membro |
-| `/admin_status` | Latência, acerto do cache e linhas de memória |
-
-Os comandos antigos com `!` **não existem mais**. Mensagens que começam com `!`
-agora são tratadas como conversa normal.
-
-### Painel de memórias (`/admin_painel`)
-
-- Selecione Rem ou Ram, escolha a pessoa-alvo (menção, nome ou ID), adicione
-  lembranças e liste, edite ou exclua os registros.
-- O painel mostra **nome e foto** da pessoa-alvo, não o ID cru.
-- Cada registro é salvo no Supabase separado por personagem e usuário. A
-  personagem correspondente recebe esses fatos como acontecimentos vividos.
-- As lembranças do painel usam a tabela `sisters_shared_memory`.
-
-O reset de conversa remove apenas o histórico curto da personagem com o autor. A limpeza completa remove os dados pessoais e o relacionamento daquele membro com aquela personagem, além de registros atribuídos que possam ser identificados com segurança.
-
-## Testes
-
-Com Python 3.13 e dependências instaladas (`pip install -r requirements.txt`):
-
-```bash
-python -m compileall -q .
-python -m pytest -q
-python -m unittest discover -s tests -v
+```sql
+select table_name, column_name, data_type
+from information_schema.columns
+where table_schema = 'public'
+order by table_name, ordinal_position;
 ```
 
-Estado atual: **91 testes aprovados** (4 warnings de depreciação do discord.py). Isso não substitui teste com Discord, Supabase e provedores reais.
+## Mudanças futuras
 
-Os testes rodam sem tokens e sem banco: os módulos de memória são simulados. O pacote `tzdata` é obrigatório no Windows e em contêineres mínimos, senão `ZoneInfo("America/Sao_Paulo")` falha.
+Toda alteração de banco entra como um arquivo novo nesta pasta (`migracao_v8.sql`, etc.) e um commit. Nunca altere `schema.sql` sem refletir a mudança numa migração — o `schema.sql` descreve o estado atual, a migração descreve o caminho.
 
-## Documentação complementar
 
-- `DOCUMENTACAO_COMPLETA_V7.md` — visão técnica extensa de arquitetura, variáveis, modelos, memória, Supabase e funcionalidades.
-- `supabase/README.md` — esquema do banco, tabelas e como executar cada script.
-- `MIGRACAO_SUPABASE_V7.md` — como executar e entender a migração.
-- `CHANGELOG.md` — resumo das alterações.
-- `docs/` — auditorias, diagnósticos e notas de correção (histórico).
-- `docs/ANALISE_CODIGO_2026-12.md` — análise externa do código com os problemas encontrados.
-- `docs/ECHIDNA.md` — ficha da personagem Echidna.
-- `docs/ECHIDNA_VOZ.md` — pesquisa de voz: como a Echidna fala, age e pensa.
+---
 
-## Linha do tempo
+## v8 — convivência, memória emocional e assuntos em andamento
 
-Realidade alternativa depois do arco 3 de Re:Zero. Rem manteve suas memórias; nenhuma das irmãs conhece o Retorno pela Morte; o membro do Discord não é Subaru.
+Rode **depois** da v7, no SQL Editor:
 
-Este é um projeto de fã, não oficial.
+```
+supabase/migracao_v8.sql
+```
+
+Ela é aditiva e idempotente. O que entra:
+
+| Tabela / coluna | Para quê |
+|---|---|
+| `conversation_history.channel_id` e `.author_name` | a personagem saber **quem** falou e em qual canal, tratando duas pessoas na mesma conversa como duas pessoas |
+| `ram_conversation_history.channel_id` e `.author_name` | o mesmo para a Ram |
+| `emotional_memories` | momentos marcantes (desculpa, ofensa, afeto, vulnerabilidade) que não decaem |
+| `lasting_consequences` | o que mudou de forma permanente no jeito de tratar alguém |
+| `open_threads` | assuntos que ficaram pela metade e podem ser retomados |
+| `social_memory.verified_by` / `.verified_at` | quem verificou um relato e quando |
+| `verification_status` aceitando `confirmado` / `desmentido` | verificação de relatos |
+
+### Depois da migração
+
+1. Rode o backup antes, se quiser segurança: `python scripts/backup_supabase.py`.
+2. Redeploy no FadeHost para o código novo entrar no ar.
+
+### Comandos novos
+
+```
+!verificar_relato                 lista os relatos recentes com o id de cada um
+!verificar_relato 12 confirmar    marca o relato 12 como confirmado
+!verificar_relato 12 desmentir    marca o relato 12 como desmentido
+!verificar_relato 12 resetar      volta para "não verificado"
+```
+
+Só a administração (definida em `ADMIN_USER_IDS`) pode usar.
+
+### Backup e restauração
+
+```
+python scripts/backup_supabase.py                          # grava em backups/
+python scripts/restore_supabase.py backups/arquivo.json --dry-run
+python scripts/restore_supabase.py backups/arquivo.json --yes
+```
+
+O backup só lê. A restauração não grava nada sem `--yes`.
+Os arquivos de backup contêm dados privados dos membros: a pasta `backups/` está no `.gitignore`.
+
+
+---
+
+## Rodada de melhorias (após a v8)
+
+Não há SQL novo obrigatório além do `migracao_v8.sql`: tudo desta rodada
+usa as tabelas da v8. A única adição é `channel_members`, já incluída no
+`migracao_v8.sql` — se você rodou o arquivo antes de a tabela entrar nele,
+rode o arquivo de novo (é idempotente).
+
+Conferência:
+
+```sql
+select table_name from information_schema.tables
+where table_schema = 'public'
+  and table_name in ('emotional_memories', 'lasting_consequences',
+                     'open_threads', 'channel_members')
+order by table_name;
+```
+
+Devem aparecer as 4 tabelas.
+
+### O que mudou no comportamento
+
+| Melhoria | Efeito |
+|---|---|
+| Consequência automática | quando a relação piora de faixa (friendly → strained → hostile), nasce uma frase permanente |
+| Encerrar assuntos | "já resolvi" fecha os assuntos abertos; 14 dias sem toque expira o resto |
+| Irritação decai | 1 ponto por dia sem interação negativa, no máximo 10 por vez |
+| Ausência | a personagem reconhece quem ficou mais de 7 dias sem falar |
+| Memória de grupo | sabe quem costuma conversar em cada canal |
+| Memória por relevância | recupera trechos antigos do mesmo assunto por palavra-chave |
+| Variação | detecta bordão repetido e pede estrutura diferente |
+| Temperatura | 0,55 em pergunta factual, 0,88 em conversa afetiva |
+| Cache | contexto reaproveitado por 75 s, invalidado quando algo é gravado |
+| Teto de prompt | corta blocos menos importantes acima de 14 mil caracteres |
+| Fila por canal | duas pessoas no mesmo canal não geram respostas simultâneas |
+
+### Comandos novos
+
+```
+!perfil @membro        relacionamento, marcas emocionais, consequências e assuntos
+```
+
+Só administração.
+
+## Migração v14/v15 — Memória de Continuidade Global
+
+Rode `migracao_v15.sql` no SQL Editor, depois da v13. É aditiva e idempotente e
+serve nos dois casos: se você já tinha rodado a `migracao_v14.sql`, ela só
+acrescenta colunas; se nunca rodou, ela cria as tabelas sozinha.
+
+Tabelas: `world_state` (situações atuais da personagem) e `world_events`
+(histórico permanente, com origem automática ou manual, status pendente/ativo,
+marcos fixados e o trecho que comprova cada fato).
+
+```sql
+select table_name, column_name from information_schema.columns
+where table_schema = 'public'
+  and table_name in ('world_state', 'world_events')
+  and column_name in ('source', 'status', 'pinned', 'fingerprint')
+order by table_name, column_name;
+```
+
+Devem aparecer 5 linhas. Sem a v15 o bot continua funcionando normalmente: a
+continuidade global fica vazia e a captura automática avisa no log e não grava.
+
+Se você rodou a "v14" da outra versão do projeto (tabelas
+`character_world_events` e `character_world_state`), o bot atual não lê essas
+tabelas. Confira o conteúdo e, se quiser, apague com
+`remover_tabelas_world_antigas.sql`.

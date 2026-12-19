@@ -162,6 +162,14 @@ async def handle_ram_message(message, ctx):
             await ctx["send_character_sticker"](message, "ram", use_sticker)
             await asyncio.to_thread(ctx["memory_ram"].save_message, user_id, "assistant", answer,
                                     channel_id)
+            capture_world = ctx.get("capture_world_continuity")
+            if capture_world:
+                await asyncio.to_thread(
+                    capture_world, "ram", user_id,
+                    message.author.display_name, message.content, answer,
+                    ctx.get("world_visibility_for_message", lambda _message: "private")(message),
+                    str(channel_id), str(message.id),
+                )
             if ram_note_included:
                 await asyncio.to_thread(ctx["mark_message_received_by_ram"], ram_note_included)
             if promise_ids:

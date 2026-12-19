@@ -195,13 +195,28 @@ def _check_trial_answer(user_id, conteudo):
     return provas_engine.submit_answer(user_id, conteudo)
 
 
-def _after_reply(ctx, user_id, message, answer):
+async def _after_reply(ctx, user_id, message, answer, *, capture_world=True):
     """O que fica registrado depois de cada resposta.
 
     Tudo em try/except separado: uma falha aqui não pode derrubar a conversa,
     porque a resposta já foi enviada.
     """
     conteudo = str(message.content or "")
+
+    # Memória de continuidade global, separada das lembranças pessoais.
+    try:
+        capture_function = ctx.get("capture_world_continuity")
+        if capture_world and capture_function:
+            await asyncio.to_thread(
+                capture_function,
+                "echidna", user_id, getattr(message.author, "display_name", ""),
+                conteudo, answer,
+                ctx.get("world_visibility_for_message", lambda _message: "private")(message),
+                str(getattr(message.channel, "id", "") or "") or None,
+                str(getattr(message, "id", "") or "") or None,
+            )
+    except Exception as error:
+        print("[CONTINUIDADE] Echidna: falha no pós-resposta:", type(error).__name__)
 
     # O que ela concluiu sobre a pessoa.
     try:
@@ -468,7 +483,7 @@ async def handle_echidna_message(message, ctx):
                     ctx["memory_echidna"].save_message,
                     user_id, "assistant", texto, channel_id,
                 )
-                _after_reply(ctx, user_id, message, texto)
+                await _after_reply(ctx, user_id, message, texto, capture_world=False)
                 ctx["echidna_message_counts"][user_id] = (
                     ctx["echidna_message_counts"].get(user_id, 0) + 1
                 )
@@ -487,7 +502,7 @@ async def handle_echidna_message(message, ctx):
             if promise_ids:
                 await asyncio.to_thread(ctx["promises"].mark_promises_reminded, promise_ids)
 
-            _after_reply(ctx, user_id, message, answer)
+            await _after_reply(ctx, user_id, message, answer)
 
             ctx["echidna_message_counts"][user_id] = (
                 ctx["echidna_message_counts"].get(user_id, 0) + 1
