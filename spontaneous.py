@@ -260,3 +260,77 @@ async def promise_followup_loop(ctx, interval_seconds: int = 900):
         except Exception as error:
             print("[PROMESSA] Erro no agendador:", type(error).__name__, str(error)[:240])
         await asyncio.sleep(max(60, int(interval_seconds)))
+
+
+async def romance_loop(ctx, interval_seconds: int = 6 * 3600):
+    """Balanço diário dos namoros: felicidade, avisos e términos.
+
+    Avisa o dono por DM quando um término se aproxima (24 h para impedir) e
+    quando ele acontece. Namoros protegidos nunca terminam aqui. Sem IA.
+    """
+    import romance
+    from commands import ADMIN_USER_IDS
+
+    await asyncio.sleep(60)
+    while not (ctx["bot"].is_closed() and ctx["ram_bot"].is_closed()):
+        try:
+            if romance.enabled():
+                for character in ("rem", "ram"):
+                    client = ctx["bot"] if character == "rem" else ctx["ram_bot"]
+                    if not client.is_ready():
+                        continue
+                    memory_module = ctx["memory"] if character == "rem" else ctx["memory_ram"]
+                    results = await asyncio.to_thread(
+                        romance.daily_tick, character, memory_module.get_relationship
+                    )
+                    for item in results:
+                        await _romance_notify(ctx, client, character, item, ADMIN_USER_IDS)
+        except Exception as error:
+            print("[ROMANCE] Erro no agendador:", type(error).__name__, str(error)[:240])
+        await asyncio.sleep(max(600, int(interval_seconds)))
+
+
+async def _romance_notify(ctx, client, character, item, admin_ids):
+    action, row = item["action"], item["row"]
+    name = row.get("user_name") or "o membro"
+    who = romance_name(character)
+
+    admin_text = {
+        "notice": (f"💔 {who} está infeliz há dias com {name} e vai terminar o namoro em "
+                   "cerca de 24 horas. Para impedir, use /admin_romance com a ação "
+                   "Proteger."),
+        "end": f"💔 {who} terminou o namoro com {name}.",
+    }.get(action)
+    if admin_text:
+        for admin_id in admin_ids:
+            try:
+                user = client.get_user(int(admin_id)) or await client.fetch_user(int(admin_id))
+                await user.send(admin_text)
+            except (ValueError, discord.NotFound, discord.Forbidden, discord.HTTPException):
+                continue
+
+    if action not in {"warn2", "end"}:
+        return
+    import romance
+    channel = _find_character_channel(client, ctx["CHANNEL_NAME"])
+    if channel is None:
+        return
+    try:
+        member = channel.guild.get_member(int(row["user_id"])) or await channel.guild.fetch_member(int(row["user_id"]))
+    except (ValueError, discord.NotFound, discord.Forbidden, discord.HTTPException):
+        return
+    if member.bot:
+        return
+    text = (romance.talk_line(character, member.display_name) if action == "warn2"
+            else romance.breakup_line(character, member.display_name))
+    try:
+        await channel.send(
+            f"{member.mention} {text}",
+            allowed_mentions=discord.AllowedMentions(users=[member], roles=False, everyone=False),
+        )
+    except (discord.Forbidden, discord.HTTPException) as error:
+        print(f"[ROMANCE] Falha ao enviar aviso de {character}:", type(error).__name__)
+
+
+def romance_name(character) -> str:
+    return "Rem" if str(character).casefold() == "rem" else "Ram"

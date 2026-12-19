@@ -929,6 +929,69 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             texto = "Não consegui abrir as observações agora."
         await interaction.followup.send(texto[:1900], ephemeral=False)
 
+    async def namorar(interaction: discord.Interaction):
+        """Pedido de namoro: ela aceita ou recusa (regras locais, sem IA)."""
+        await interaction.response.defer(ephemeral=False)
+        uid = str(interaction.user.id)
+        name = getattr(interaction.user, "display_name", None) or "membro"
+        try:
+            import romance
+            relationship = await asyncio.to_thread(
+                _memory_for(character, ctx).get_relationship, uid)
+            text, _accepted = await asyncio.to_thread(
+                romance.request_dating, character, uid, name, relationship)
+        except Exception as error:
+            print(f"[SLASH] namorar {character}: {type(error).__name__}: {str(error)[:160]}")
+            text = "Não consegui responder agora. Tente de novo mais tarde."
+        await interaction.followup.send(
+            discord.utils.escape_markdown(text)[:1900], ephemeral=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+    async def terminar(interaction: discord.Interaction):
+        """O membro termina o namoro."""
+        await interaction.response.defer(ephemeral=False)
+        uid = str(interaction.user.id)
+        name = getattr(interaction.user, "display_name", None) or "membro"
+        try:
+            import romance
+            text, _ = await asyncio.to_thread(
+                romance.end_relationship, character, uid, name, reason="membro")
+        except Exception as error:
+            print(f"[SLASH] terminar {character}: {type(error).__name__}: {str(error)[:160]}")
+            text = "Não consegui concluir isso agora. Nada foi alterado."
+        await interaction.followup.send(
+            discord.utils.escape_markdown(text)[:1900], ephemeral=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+    async def status_namoro(interaction: discord.Interaction):
+        """Como ela se sente em relação a você (só você vê, sem números)."""
+        await interaction.response.defer(ephemeral=True)
+        uid = str(interaction.user.id)
+        name = getattr(interaction.user, "display_name", None) or "membro"
+        try:
+            import romance
+            row = await asyncio.to_thread(romance.get_row, character, uid)
+            text = romance.status_text(character, row, name)
+            if row.get("status") != "dating" and is_admin_user(interaction.user):
+                occupied = await asyncio.to_thread(
+                    romance.world_occupied_by_other, character, uid, name)
+                if occupied:
+                    text += ("\n\n*Dono:* a Continuidade Global diz que ela já namora, "
+                             "mas não consegui ligar isso a você. Se o namoro é seu, use "
+                             "`/admin_romance` com a ação **Proteger**. Isso não altera "
+                             "nenhuma memória.")
+        except Exception as error:
+            print(f"[SLASH] status_namoro {character}: {type(error).__name__}: {str(error)[:160]}")
+            text = "Não consegui consultar agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    if str(character).casefold() in {"rem", "ram"}:
+        callbacks["namorar"] = namorar
+        callbacks["terminar"] = terminar
+        callbacks["status_namoro"] = status_namoro
+
     if str(character).casefold() == "echidna":
         # Exclusivos dela: laboratório, glossário, carta, experimento, conselho
         # e observações.
@@ -1013,6 +1076,9 @@ DESCRIPTIONS = {
     "aceitar_mencoes": "Permite que a personagem volte a marcar você",
     "minhas_promessas": "Mostra as promessas que a personagem acompanha para você",
     "perfil": "Mostra o que a personagem lembra de um membro",
+    "namorar": "Pede a personagem em namoro (ela aceita ou recusa)",
+    "terminar": "Termina o namoro com a personagem",
+    "status_namoro": "Como a personagem se sente em relação a você (só você vê)",
 }
 
 
@@ -1153,6 +1219,63 @@ def register_admin_commands(tree: discord.app_commands.CommandTree, ctx: dict) -
             print(f"[SLASH] admin_ajustar_relacao: {type(error).__name__}")
             text = "Não consegui salvar o ajuste agora."
         await interaction.followup.send(text, ephemeral=True)
+
+    @tree.command(name="admin_romance",
+                  description="[Dono] Ver, proteger, ajustar ou terminar um namoro")
+    @owner_only()
+    @discord.app_commands.describe(
+        personagem="Qual personagem",
+        membro="Quem é o par dela",
+        acao="O que fazer",
+        valor="Só para Ajustar interesse: valor com sinal, como +10 ou -5",
+    )
+    @discord.app_commands.choices(
+        personagem=[
+            discord.app_commands.Choice(name="Rem", value="rem"),
+            discord.app_commands.Choice(name="Ram", value="ram"),
+        ],
+        acao=[
+            discord.app_commands.Choice(name="Ver", value="ver"),
+            discord.app_commands.Choice(name="Proteger (nunca termina sozinho)", value="proteger"),
+            discord.app_commands.Choice(name="Tirar a proteção", value="desproteger"),
+            discord.app_commands.Choice(name="Terminar agora", value="terminar"),
+            discord.app_commands.Choice(name="Ajustar interesse", value="interesse"),
+        ],
+    )
+    async def admin_romance(interaction: discord.Interaction,
+                            personagem: discord.app_commands.Choice[str],
+                            membro: discord.Member,
+                            acao: discord.app_commands.Choice[str],
+                            valor: int = 0):
+        await interaction.response.defer(ephemeral=True)
+        import romance
+        char, uid = personagem.value, str(membro.id)
+        name = getattr(membro, "display_name", uid)
+        who = f"**{_label(char)}** e **{_display(membro)}**"
+        try:
+            if acao.value == "ver":
+                row = await asyncio.to_thread(romance.get_row, char, uid)
+                text = (f"{who}\n"
+                        f"Estado: `{row.get('status')}` | Protegido: `{bool(row.get('protected'))}`\n"
+                        f"Interesse: `{row.get('interest')}` | Felicidade: `{row.get('happiness')}` "
+                        f"| Estágio de aviso: `{row.get('warning_stage')}`")
+            elif acao.value in {"proteger", "desproteger"}:
+                flag = acao.value == "proteger"
+                await asyncio.to_thread(romance.set_protected, char, uid, name, flag)
+                text = (f"{who}: namoro **{'protegido' if flag else 'sem proteção'}**. "
+                        "Nenhuma memória foi alterada.")
+            elif acao.value == "terminar":
+                _, ended = await asyncio.to_thread(
+                    romance.end_relationship, char, uid, name, reason="dono")
+                text = (f"{who}: namoro encerrado." if ended
+                        else f"{who}: não havia namoro para encerrar.")
+            else:
+                row = await asyncio.to_thread(romance.adjust_interest, char, uid, name, int(valor))
+                text = f"{who}: interesse agora em `{row.get('interest')}` ({int(valor):+d})."
+        except Exception as error:
+            print(f"[SLASH] admin_romance: {type(error).__name__}: {str(error)[:160]}")
+            text = "Não consegui fazer isso agora. Nada foi alterado."
+        await interaction.followup.send(text[:1900], ephemeral=True)
 
     @tree.command(name="admin_painel",
                   description="[Dono] Abre o painel administrativo de memórias")
