@@ -233,6 +233,7 @@ def test_character_commands_are_registered():
         "minhas_promessas", "perfil", "diario", "humor", "relacao",
         "consequencias", "assuntos", "timeline", "ranking", "aniversario",
         "presente", "carta", "fofoca",
+        "namorar", "terminar", "status_namoro",
     }
 
 
@@ -253,7 +254,7 @@ def test_admin_commands_are_registered():
     names = {command.name for command in tree.get_commands()}
     assert names == {
         "admin_relacoes", "admin_ajustar_relacao", "admin_painel",
-        "admin_esquecer_membro", "admin_status",
+        "admin_esquecer_membro", "admin_status", "admin_romance",
     }
 
 
@@ -290,7 +291,7 @@ def test_rem_tree_holds_character_and_admin_commands():
     slash.register_character_commands(tree, "rem", ctx)
     slash.register_admin_commands(tree, ctx)
     names = {command.name for command in tree.get_commands()}
-    assert len(names) == 24  # 19 de personagem + 5 de administração
+    assert len(names) == 28  # 22 de personagem + 6 de administração
     assert "admin_relacoes" in names
     assert "perfil" in names
 
@@ -416,6 +417,7 @@ def test_memory_select_includes_birthday_columns():
 PRIVATE_COMMANDS = {
     "resetar_conversa", "limpar_memoria", "confirmar_limpeza",
     "cancelar_limpeza", "sem_mencoes", "aceitar_mencoes",
+    "status_namoro",
 }
 
 

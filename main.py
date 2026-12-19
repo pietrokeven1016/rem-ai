@@ -54,6 +54,7 @@ import context_cache
 import social_memory
 import world_continuity
 import world_capture
+import romance
 import diary
 from social_memory import capture_mentioned_social_claims
 from commands import (
@@ -753,6 +754,14 @@ def record_conversation_signals(character, memory_module, user_id, user_name,
     except Exception as error:
         print(f"[SOCIAL] Falha na confirmação automática: {type(error).__name__}: {str(error)[:160]}")
 
+    # Romance: marca a última vez que a pessoa apareceu e ajusta o interesse (1x/dia).
+    if key in {"rem", "ram"}:
+        try:
+            romance.register_interaction(
+                key, user_id, user_name, memory_module.get_relationship(user_id))
+        except Exception as error:
+            print(f"[ROMANCE] Falha ao registrar convivência de {key}: {type(error).__name__}")
+
     # Qualquer coisa gravada aqui muda o contexto daquela pessoa.
     if any(result.values()):
         context_cache.context_cache.invalidate_user(user_id)
@@ -1232,6 +1241,18 @@ def _world_continuity_prompt_section(character, message="", user_id=None):
     return ("\n\n" + block) if block else ""
 
 
+def _romance_prompt_section(character, user_id=None, user_name=""):
+    """Romance entre a personagem e quem está falando. Nunca derruba a resposta."""
+    if not user_id:
+        return ""
+    try:
+        block = romance.build_prompt_block(character, user_id, user_name)
+    except Exception as error:
+        print(f"[ROMANCE] Falha ao montar contexto de {character}: {type(error).__name__}")
+        return ""
+    return ("\n\n" + block) if block else ""
+
+
 def _world_spontaneous_blocks(character):
     """Contexto global + acontecimento novo que a personagem pode puxar sozinha."""
     text = _world_continuity_prompt_section(character)
@@ -1321,6 +1342,7 @@ A figurinha pensativa deve ser usada somente em reflexão, dúvida ou ponderaç�
         )
     system_prompt += _admin_memory_prompt_section("rem", user_id)
     system_prompt += _world_continuity_prompt_section("rem", latest_message, user_id)
+    system_prompt += _romance_prompt_section("rem", user_id)
 
     social_context = social_memory.build_social_context("rem", social_targets, memory)
     if social_context:
@@ -1649,6 +1671,10 @@ async def promise_followup_loop():
     await spontaneous_service.promise_followup_loop(globals())
 
 
+async def romance_loop():
+    await spontaneous_service.romance_loop(globals())
+
+
 async def is_reply_to_another_user(message):
     """
     Mensagens normais são respondidas sem exigir menção ou chamar Rem.
@@ -1963,6 +1989,7 @@ async def on_ready():
     start_background_task("diary_rem", daily_diary_loop("rem", bot))
     start_background_task("birthday_rem", birthday_loop("rem", bot))
     start_background_task("promise_followups", promise_followup_loop())
+    start_background_task("romance", romance_loop())
 
 
 async def _rem_message_dispatch(message):
@@ -2510,6 +2537,7 @@ A figurinha de deboche deve ser usada somente quando a fala realmente contiver i
         )
     system_prompt += _admin_memory_prompt_section("ram", user_id)
     system_prompt += _world_continuity_prompt_section("ram", latest_message, user_id)
+    system_prompt += _romance_prompt_section("ram", user_id)
 
     social_context = social_memory.build_social_context("ram", social_targets, memory_ram)
     if social_context:
@@ -2687,6 +2715,7 @@ async def on_ready():
     start_background_task("diary_ram", daily_diary_loop("ram", ram_bot))
     start_background_task("birthday_ram", birthday_loop("ram", ram_bot))
     start_background_task("promise_followups", promise_followup_loop())
+    start_background_task("romance", romance_loop())
 
 
 async def _ram_message_dispatch(message):

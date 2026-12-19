@@ -1,5 +1,33 @@
 # Changelog — Rem & Ram AI
 
+## v16 — romance entre as personagens e os membros
+
+- Novo módulo `romance.py` e nova tabela `romance_state` (`supabase/migracao_v16.sql`,
+  que só cria a tabela e não mexe em nenhum dado existente).
+- **Interesse romântico** (0-100) de Rem e Ram por cada membro: cresce devagar com
+  convivência boa e cai com irritação (um ajuste por dia).
+- **/namorar**: a personagem aceita ou recusa por regras locais (interesse, confiança,
+  afinidade, irritação, tempo de espera depois de uma recusa ou de um término,
+  exclusividade). Sem IA. Se aceitar, grava a situação "Relacionamento" e um marco
+  fixado na Continuidade Global.
+- **Felicidade no namoro** com balanço diário. Se ficar baixa por dias: ela mostra
+  tristeza, depois avisa que precisa conversar, depois o dono recebe uma DM com 24 h
+  para impedir, e só então ela termina. Sumiço curto não pesa e o sumiço sozinho nunca
+  derruba a felicidade abaixo de um piso (sem culpa por ausência).
+- **/terminar** (o membro termina) e **/status_namoro** (só o membro vê; sem números).
+- **/admin_romance** (dono): ver, proteger, tirar a proteção, terminar e ajustar interesse.
+- **Proteção**: namoro protegido nunca termina sozinho. Para o namoro que já existe
+  (ex.: Ram e o dono), use `/admin_romance` com a ação Proteger: isso só cria a linha
+  nova do romance, sem alterar nenhuma memória.
+- **Regra de ouro**: o romance nunca apaga nem sobrescreve memórias existentes. Se a
+  situação "Relacionamento" foi definida pelo dono, a mudança vira registro pendente
+  para ele aprovar no painel.
+- Variáveis: `ROMANCE_ENABLED` (liga/desliga tudo) e `ROMANCE_AUTO_BREAKUP`
+  (desligado = o bot só avisa o dono e nunca termina sozinho).
+- Regra fixa de conteúdo no prompt: romance leve, nada sexual ou explícito.
+- Testes novos em `tests/test_romance.py`.
+- Ideias novas e o que falta em `docs/BACKLOG_IDEIAS.md`.
+
 ## v15 — continuidade global com captura automática e painel completo
 
 - Nova captura automática (`world_capture.py`): depois de responder, a personagem
