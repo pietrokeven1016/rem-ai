@@ -155,6 +155,19 @@ class CharacterMemory:
         )
         return result.data or []
 
+    def get_affinity_ranking(self, limit=10):
+        """Quem tem maior afinidade com esta personagem."""
+        result = (
+            self.client.table(self.relationships_table)
+            .select("user_id, display_name, interaction_count, trust_score, affinity_score, irritation_score")
+            .order("affinity_score", desc=True)
+            .order("trust_score", desc=True)
+            .order("interaction_count", desc=True)
+            .limit(int(limit))
+            .execute()
+        )
+        return result.data or []
+
     def get_birthdays_today(self, month, day):
         """Membros que fazem aniversário neste dia."""
         result = (

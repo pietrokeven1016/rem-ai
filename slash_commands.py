@@ -120,6 +120,12 @@ def confirm_memory_clear(pending: dict, user_id: str, character: str,
 
     pending.pop(user_id, None)
     memory_module.clear_user_data(user_id)
+    if str(character).casefold() in {"rem", "ram"}:
+        try:
+            import romance
+            romance.clear_user_romance_data(character, user_id)
+        except Exception as error:
+            print(f"[MEMÓRIA] Falha ao apagar romance de {character}: {type(error).__name__}")
     try:
         promises_module.clear_user_promises(character, user_id)
     except Exception:
@@ -131,7 +137,7 @@ def confirm_memory_clear(pending: dict, user_id: str, character: str,
             pass
     counts[user_id] = 0
     return (
-        f"Pronto. Apaguei o histórico, as lembranças pessoais e os dados da relação com a **{label}**. "
+        f"Pronto. Apaguei o histórico, as lembranças pessoais, os registros românticos e os dados da relação com a **{label}**. "
         "Registros compartilhados antigos sem identificação de autor podem permanecer "
         "para não apagar informações de outros membros."
     )
@@ -450,6 +456,18 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             text = "Não consegui montar o ranking agora."
         await interaction.followup.send(text[:1900], ephemeral=False)
 
+    async def ranking_afinidade(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=False)
+        try:
+            rows = await asyncio.to_thread(
+                _memory_for(character, ctx).get_affinity_ranking, 10
+            )
+            text = interactions.affinity_ranking_report(character, rows)
+        except Exception as error:
+            print(f"[SLASH] ranking_afinidade {character}: {type(error).__name__}")
+            text = "Não consegui montar o ranking de afinidade agora."
+        await interaction.followup.send(text[:1900], ephemeral=False)
+
     async def aniversario(interaction: discord.Interaction, data: str | None = None):
         await interaction.response.defer(ephemeral=False)
         memory = _memory_for(character, ctx)
@@ -501,6 +519,12 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         try:
             await asyncio.to_thread(memory.save_gift, character, user_id, item)
             text = interactions.gift_reaction(character, item)
+            if str(character).casefold() in {"rem", "ram"}:
+                try:
+                    import romance
+                    await asyncio.to_thread(romance.register_gift, character, user_id, item)
+                except Exception as romance_error:
+                    print(f"[ROMANCE] presente {character}: {type(romance_error).__name__}")
         except Exception as error:
             print(f"[SLASH] presente {character}: {type(error).__name__}")
             text = "Não consegui registrar o presente agora."
@@ -509,6 +533,12 @@ def _build_character_commands(character: str, ctx: dict) -> list:
     async def carta(interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=False)
         text = await _run_ai_command(interaction, ctx, character, "carta", "")
+        if str(character).casefold() in {"rem", "ram"} and text and not text.startswith(("Não consegui", "Calma.")):
+            try:
+                import romance
+                await asyncio.to_thread(romance.register_letter, character, str(interaction.user.id))
+            except Exception as error:
+                print(f"[ROMANCE] carta {character}: {type(error).__name__}")
         await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def fofoca(interaction: discord.Interaction, membro: discord.Member):
@@ -561,6 +591,7 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         "assuntos": assuntos,
         "timeline": timeline,
         "ranking": ranking,
+        "ranking_afinidade": ranking_afinidade,
         "aniversario": aniversario,
         "presente": presente,
         "carta": carta,
@@ -987,10 +1018,118 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             text = "Não consegui consultar agora."
         await interaction.followup.send(text[:1900], ephemeral=True)
 
+    async def nosso_resumo(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            import romance
+            text = await asyncio.to_thread(romance.couple_summary, character, str(interaction.user.id))
+        except Exception as error:
+            print(f"[SLASH] nosso_resumo {character}: {type(error).__name__}")
+            text = "Não consegui montar a retrospectiva agora."
+        await interaction.followup.send(text[:3900], ephemeral=True)
+
+    async def album(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            import romance
+            text = await asyncio.to_thread(romance.album_text, character, str(interaction.user.id))
+        except Exception as error:
+            print(f"[SLASH] album {character}: {type(error).__name__}")
+            text = "Não consegui abrir o álbum agora."
+        await interaction.followup.send(text[:3900], ephemeral=True)
+
+    async def apelido(interaction: discord.Interaction, apelido: str | None = None):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            import romance
+            if apelido is None:
+                row = await asyncio.to_thread(romance.get_row, character, str(interaction.user.id))
+                current = str(row.get("nickname") or "")
+                text = f"O apelido atual do casal é **{current}**." if current else "Vocês ainda não escolheram um apelido. Informe um para definir."
+            else:
+                value = "" if apelido.strip().casefold() in {"remover", "limpar", "apagar"} else apelido
+                _, text = await asyncio.to_thread(romance.set_nickname, character, str(interaction.user.id), value)
+        except Exception as error:
+            print(f"[SLASH] apelido {character}: {type(error).__name__}")
+            text = "Não consegui atualizar o apelido agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def surpresa(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=False)
+        try:
+            import romance
+            text = await asyncio.to_thread(romance.trigger_surprise, character, str(interaction.user.id))
+        except Exception as error:
+            print(f"[SLASH] surpresa {character}: {type(error).__name__}")
+            text = "Não consegui preparar uma surpresa agora."
+        await interaction.followup.send(text[:1900], ephemeral=False)
+
+    async def reconciliar(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            import romance
+            text = await asyncio.to_thread(romance.start_reconciliation, character, str(interaction.user.id))
+        except Exception as error:
+            print(f"[SLASH] reconciliar {character}: {type(error).__name__}")
+            text = "Não consegui iniciar essa conversa agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def preferencias_casal(interaction: discord.Interaction, preferencia: str | None = None):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            import romance
+            if preferencia:
+                _, text = await asyncio.to_thread(romance.set_preference, character, str(interaction.user.id), preferencia)
+            else:
+                text = await asyncio.to_thread(romance.preferences_text, character, str(interaction.user.id))
+        except Exception as error:
+            print(f"[SLASH] preferencias_casal {character}: {type(error).__name__}")
+            text = "Não consegui consultar as preferências agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def primeiras_vezes(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            import romance
+            text = await asyncio.to_thread(romance.album_text, character, str(interaction.user.id), firsts_only=True)
+        except Exception as error:
+            print(f"[SLASH] primeiras_vezes {character}: {type(error).__name__}")
+            text = "Não consegui consultar as primeiras vezes agora."
+        await interaction.followup.send(text[:3900], ephemeral=True)
+
+    async def tempo_juntos(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            import romance
+            text = await asyncio.to_thread(romance.time_together_text, character, str(interaction.user.id))
+        except Exception as error:
+            print(f"[SLASH] tempo_juntos {character}: {type(error).__name__}")
+            text = "Não consegui calcular o tempo de vocês agora."
+        await interaction.followup.send(text[:1900], ephemeral=True)
+
+    async def encontro(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=False)
+        try:
+            import romance
+            text = await asyncio.to_thread(romance.create_date, character, str(interaction.user.id), getattr(interaction.user, "display_name", "membro"))
+        except Exception as error:
+            print(f"[SLASH] encontro {character}: {type(error).__name__}")
+            text = "Não consegui organizar o encontro agora."
+        await interaction.followup.send(text[:1900], ephemeral=False)
+
     if str(character).casefold() in {"rem", "ram"}:
         callbacks["namorar"] = namorar
         callbacks["terminar"] = terminar
         callbacks["status_namoro"] = status_namoro
+        callbacks["nosso_resumo"] = nosso_resumo
+        callbacks["album"] = album
+        callbacks["apelido"] = apelido
+        callbacks["surpresa"] = surpresa
+        callbacks["reconciliar"] = reconciliar
+        callbacks["preferencias_casal"] = preferencias_casal
+        callbacks["primeiras_vezes"] = primeiras_vezes
+        callbacks["tempo_juntos"] = tempo_juntos
+        callbacks["encontro"] = encontro
 
     if str(character).casefold() == "echidna":
         # Exclusivos dela: laboratório, glossário, carta, experimento, conselho
@@ -1051,6 +1190,7 @@ DESCRIPTIONS = {
     "assuntos": "Assuntos que ficaram em aberto entre vocês",
     "timeline": "A história de vocês em ordem",
     "ranking": "Quem mais conversa com a personagem",
+    "ranking_afinidade": "Quem tem maior afinidade com a personagem",
     "aniversario": "Registra ou consulta o seu aniversário (DD/MM)",
     "presente": "Dá um presente à personagem",
     "carta": "A personagem escreve uma carta curta para você",
@@ -1079,12 +1219,21 @@ DESCRIPTIONS = {
     "namorar": "Pede a personagem em namoro (ela aceita ou recusa)",
     "terminar": "Termina o namoro com a personagem",
     "status_namoro": "Como a personagem se sente em relação a você (só você vê)",
+    "nosso_resumo": "Retrospectiva da história do casal",
+    "album": "Mostra os momentos importantes do namoro",
+    "apelido": "Consulta ou altera o apelido carinhoso do casal",
+    "surpresa": "A personagem prepara uma surpresa romântica",
+    "reconciliar": "Abre espaço para resolver uma mágoa",
+    "preferencias_casal": "Consulta ou registra preferências afetivas",
+    "primeiras_vezes": "Mostra os primeiros marcos do relacionamento",
+    "tempo_juntos": "Mostra o tempo de namoro e o próximo marco",
+    "encontro": "Vive uma cena curta a dois e guarda a lembrança",
 }
 
 
 def register_character_commands(tree: discord.app_commands.CommandTree,
                                 character: str, ctx: dict) -> None:
-    """Registra os oito comandos de uma personagem na árvore dela."""
+    """Registra os comandos disponíveis para uma personagem na árvore dela."""
     callbacks = _build_character_commands(character, ctx)
     label = _label(character)
 
@@ -1124,6 +1273,14 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
         discord.app_commands.describe(
             tema="Do que a carta trata (opcional)"
         )(callbacks["carta"])
+    if "apelido" in callbacks:
+        discord.app_commands.describe(
+            apelido="Novo apelido (omita para consultar; use 'remover' para apagar)"
+        )(callbacks["apelido"])
+    if "preferencias_casal" in callbacks:
+        discord.app_commands.describe(
+            preferencia="Como você prefere receber carinho (omita para consultar)"
+        )(callbacks["preferencias_casal"])
 
     print(f"[SLASH] {len(callbacks)} comandos registrados para {label}.")
 

@@ -21,7 +21,7 @@ from commands import ADMIN_USER_IDS
 import provas_memoria as memoria
 
 # "owner" = só o proprietário. "public" = todos.
-ACCESS_MODE = str(os.getenv("PROVAS_ACCESS", "public") or "public").strip().casefold()
+ACCESS_MODE = str(os.getenv("PROVAS_ACCESS", "owner") or "owner").strip().casefold()
 
 DENIED = (
     "Esse lugar não é para você. Ainda.\n\n"

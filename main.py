@@ -758,7 +758,8 @@ def record_conversation_signals(character, memory_module, user_id, user_name,
     if key in {"rem", "ram"}:
         try:
             romance.register_interaction(
-                key, user_id, user_name, memory_module.get_relationship(user_id))
+                key, user_id, user_name, memory_module.get_relationship(user_id),
+                user_message=content)
         except Exception as error:
             print(f"[ROMANCE] Falha ao registrar convivência de {key}: {type(error).__name__}")
 

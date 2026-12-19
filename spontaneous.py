@@ -309,7 +309,7 @@ async def _romance_notify(ctx, client, character, item, admin_ids):
             except (ValueError, discord.NotFound, discord.Forbidden, discord.HTTPException):
                 continue
 
-    if action not in {"warn2", "end"}:
+    if action not in {"warn2", "end", "anniversary"}:
         return
     import romance
     channel = _find_character_channel(client, ctx["CHANNEL_NAME"])
@@ -321,8 +321,12 @@ async def _romance_notify(ctx, client, character, item, admin_ids):
         return
     if member.bot:
         return
-    text = (romance.talk_line(character, member.display_name) if action == "warn2"
-            else romance.breakup_line(character, member.display_name))
+    if action == "warn2":
+        text = romance.talk_line(character, member.display_name)
+    elif action == "anniversary":
+        text = romance.anniversary_line(character, member.display_name, item.get("months", 1))
+    else:
+        text = romance.breakup_line(character, member.display_name)
     try:
         await channel.send(
             f"{member.mention} {text}",

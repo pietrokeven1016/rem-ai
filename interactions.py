@@ -140,6 +140,31 @@ def ranking_report(character: str, rows) -> str:
     return "\n".join(lines)
 
 
+def affinity_ranking_report(character: str, rows) -> str:
+    """Monta o ranking dos membros por pontuação de afinidade com a personagem."""
+    label = _label(character)
+    rows = [row for row in (rows or []) if int(row.get("interaction_count") or 0) > 0]
+    if not rows:
+        return f"A **{label}** ainda não criou afinidade suficiente com ninguém."
+    rows = sorted(
+        rows,
+        key=lambda row: (
+            int(row.get("affinity_score") or 0),
+            int(row.get("trust_score") or 0),
+            int(row.get("interaction_count") or 0),
+        ),
+        reverse=True,
+    )
+    medals = ["🥇", "🥈", "🥉"]
+    lines = [f"**Ranking de afinidade com a {label}:**"]
+    for index, row in enumerate(rows[:10]):
+        mark = medals[index] if index < len(medals) else f"`{index + 1}.`"
+        name = str(row.get("display_name") or row.get("user_id") or "alguém")[:40]
+        affinity = int(row.get("affinity_score") or 0)
+        lines.append(f"{mark} {name} — afinidade {affinity}/100")
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------------------
 # /aniversario
 # ---------------------------------------------------------------------------
