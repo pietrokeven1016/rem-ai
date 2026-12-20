@@ -2,6 +2,7 @@
 import asyncio
 import time
 import discord
+from routing import get_active_character, is_calling_rem_by_name
 
 
 async def _send_character_reply(message, content):
@@ -101,6 +102,16 @@ async def handle_rem_message(message, ctx):
             print(f"[ROTEAMENTO] Rem ignorou mensagem dirigida a Ram: {message.content[:100]!r}.")
             return
         if await ctx["is_reply_to_another_user"](message):
+            return
+        mentioned_rem = bool(ctx["bot"].user and ctx["bot"].user in message.mentions)
+        called_rem = is_calling_rem_by_name(message.content)
+        ref_resolved = getattr(getattr(message, "reference", None), "resolved", None)
+        replied_rem = bool(
+            ref_resolved and ctx["bot"].user
+            and getattr(getattr(ref_resolved, "author", None), "id", None) == ctx["bot"].user.id
+        )
+        if get_active_character(channel_id, user_id) == "ram" and not (mentioned_rem or called_rem or replied_rem):
+            print(f"[ROTEAMENTO] Rem ignorou mensagem (modo ativo: Ram para {user_id}).")
             return
 
         try:

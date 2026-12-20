@@ -55,3 +55,49 @@ def is_calling_echidna_by_name(content: str) -> bool:
     if re.match(rf"^\s*echidna\s*[,!?.:;—-]\s*{greetings}\b", text):
         return True
     return False
+
+
+def is_calling_rem_by_name(content: str) -> bool:
+    """Reconhece vocativos/saudações à Rem (útil quando o modo ativo está na Ram)."""
+    text = _fold(content)
+    if not text:
+        return False
+    greetings = (
+        r"(?:ei|oi|ola|hey|fala|fale|bom\s+dia|boa\s+tarde|boa\s+noite|"
+        r"boa\s+madrugada|alo|opa|[oo])"
+    )
+    if re.match(rf"^\s*(?:{greetings}\s*[,!?.:;—-]?\s*)?rem\b", text):
+        return True
+    if re.match(rf"^\s*{greetings}\s+(?:pra|para|a|à)?\s*rem\b", text):
+        return True
+    if re.match(rf"^\s*rem\s*[,!?.:;—-]\s*{greetings}\b", text):
+        return True
+    return False
+
+
+_ACTIVE_CHARACTERS: dict[tuple[str, str], str] = {}
+
+
+def get_active_character(channel_id: str | int, user_id: str | int) -> str:
+    """Retorna 'rem' (padrão) ou 'ram' para o par (canal, usuário)."""
+    return _ACTIVE_CHARACTERS.get((str(channel_id), str(user_id)), "rem")
+
+
+def set_active_character(channel_id: str | int, user_id: str | int, character: str) -> str:
+    """Define qual irmã responde por padrão para (canal, usuário) sem precisar marcar."""
+    chosen = str(character or "").strip().casefold()
+    if chosen not in ("rem", "ram"):
+        raise ValueError(f"Personagem inválido para alternância: {character!r}")
+    key = (str(channel_id), str(user_id))
+    if chosen == "rem":
+        _ACTIVE_CHARACTERS.pop(key, None)
+    else:
+        if len(_ACTIVE_CHARACTERS) >= 5000:
+            _ACTIVE_CHARACTERS.pop(next(iter(_ACTIVE_CHARACTERS)), None)
+        _ACTIVE_CHARACTERS[key] = chosen
+    return chosen
+
+
+def clear_active_characters() -> None:
+    """Limpa o estado de alternância (útil em testes)."""
+    _ACTIVE_CHARACTERS.clear()

@@ -285,9 +285,73 @@ async def romance_loop(ctx, interval_seconds: int = 6 * 3600):
                     )
                     for item in results:
                         await _romance_notify(ctx, client, character, item, ADMIN_USER_IDS)
+                    ai_fn = _spontaneous_romance_ai()
+                    initiatives = await asyncio.to_thread(
+                        romance.spontaneous_initiatives, character, ai_generator=ai_fn
+                    )
+                    for initiative in initiatives:
+                        await _send_romance_initiative(ctx, client, character, initiative, memory_module)
         except Exception as error:
             print("[ROMANCE] Erro no agendador:", type(error).__name__, str(error)[:240])
         await asyncio.sleep(max(600, int(interval_seconds)))
+
+
+def _spontaneous_romance_ai():
+    import os
+    keys = ("GEMINI_API_KEY", "GROQ_API_KEY", "CLOUDFLARE_API_TOKEN", "OPENROUTER_API_KEY")
+    if not any(os.getenv(k, "").strip() for k in keys):
+        return None
+    try:
+        import providers
+        return providers.call_ai
+    except Exception:
+        return None
+
+
+async def _send_romance_initiative(ctx, client, character, initiative, memory_module):
+    row = initiative.get("row") or {}
+    channel = _find_character_channel(client, ctx["CHANNEL_NAME"])
+    if channel is None:
+        return
+    try:
+        member = channel.guild.get_member(int(row["user_id"])) or await channel.guild.fetch_member(int(row["user_id"]))
+    except (ValueError, discord.NotFound, discord.Forbidden, discord.HTTPException):
+        return
+    if member.bot:
+        return
+    kind = initiative.get("kind")
+    text = str(initiative.get("text") or "").strip()
+    if not text:
+        return
+    if kind == "gift" and hasattr(memory_module, "save_gift"):
+        try:
+            await asyncio.to_thread(
+                memory_module.save_gift, character, str(member.id),
+                str(initiative.get("item") or "um presente"), "Presente espontâneo",
+            )
+        except Exception:
+            pass
+    try:
+        if kind == "surprise":
+            import romance_media
+            embed, file = romance_media.build_romance_embed(
+                character, "surpresa", text, footer=f"Surpresa para {member.display_name}"
+            )
+            kwargs = {
+                "content": member.mention,
+                "embed": embed,
+                "allowed_mentions": discord.AllowedMentions(users=[member], roles=False, everyone=False),
+            }
+            if file is not None:
+                kwargs["file"] = file
+            await channel.send(**kwargs)
+        else:
+            await channel.send(
+                f"{member.mention} {text[:1500]}",
+                allowed_mentions=discord.AllowedMentions(users=[member], roles=False, everyone=False),
+            )
+    except (discord.Forbidden, discord.HTTPException) as error:
+        print(f"[ROMANCE] Falha ao enviar iniciativa de {character}:", type(error).__name__)
 
 
 async def _romance_notify(ctx, client, character, item, admin_ids):

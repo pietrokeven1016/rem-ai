@@ -117,12 +117,15 @@ def character_ambient(character: str, now=None) -> dict:
 
 
 def mood_prompt_line(character: str, now=None) -> str:
+    import offscreen_events
     data = character_ambient(character, now)
     title = {"rem": "Rem", "ram": "Ram", "echidna": "Echidna"}.get(
         character.casefold(), character.title())
+    offscreen = offscreen_events.event_prompt_line(character, now)
     return (
         f"ESTADO COTIDIANO DE {title.upper()} (referência de interpretação, não fato sobre o usuário):\n"
         f"Horário local: {data['local_time']}. Atividade atual: {data['activity']}.\n"
+        f"{offscreen}\n"
         f"Tom do momento: {data['mood_instruction']}\n"
         "Use isso discretamente quando combinar. Não anuncie o status. Não invente uma lista de tarefas concluídas."
     )

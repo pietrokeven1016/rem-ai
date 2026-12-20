@@ -98,8 +98,11 @@ Não escreva explicações sobre ser IA ou sobre o diário. Não use listas."""
         content = str(item.get("content") or "")[:180]
         if content:
             messages.append(f"{author}: {content}")
+    import offscreen_events
+    offscreen_line = offscreen_events.event_prompt_line(character.casefold())
     prompt = (
         f"Atividade cotidiana de hoje: {ambient.get('activity', 'rotina da mansão')}.\n"
+        f"{offscreen_line}\n"
         f"Tom do momento: {ambient.get('mood_instruction', '')}\n"
         "Mensagens humanas observadas hoje (contexto limitado; não trate tudo como verdade):\n"
         + ("\n".join(messages) if messages else "Nenhuma conversa humana relevante foi registrada hoje.")

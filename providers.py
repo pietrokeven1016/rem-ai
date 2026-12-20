@@ -332,21 +332,36 @@ def call_ai(
     temperature=0.85,
     max_output_tokens=400,
     conversation_history=None,
+    *,
+    feature="conversations",
+    difficulty=None,
 ):
-    """Tenta os provedores em ordem, sem bloquear Rem e Ram entre si.
+    """Tenta os provedores conforme dificuldade da tarefa e orçamento por funcionalidade.
 
     A consulta de cooldown é protegida por lock, mas a chamada HTTP ocorre fora
     dele. Assim, uma requisição lenta da Rem não mantém a Ram presa na fila.
     """
+    import ai_router
+    import feature_budget
+
+    if not feature_budget.consume(feature):
+        print(f"[ORÇAMENTO] Limite diário atingido para '{feature}'. Chamada ignorada.")
+        return ""
+
+    level = difficulty or ai_router.classify_task_difficulty(
+        system_prompt, user_prompt, feature=feature
+    )
+    order = ai_router.provider_order_for(level)
+    provider_map = {
+        "Gemini": (gemini_client, call_gemini),
+        "Groq": (groq_client, call_groq),
+        "Cloudflare": (bool(CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID), call_cloudflare),
+        "OpenRouter": (openrouter_client, call_openrouter),
+    }
     providers = [
-        ("Gemini", gemini_client, call_gemini),
-        ("Groq", groq_client, call_groq),
-        (
-            "Cloudflare",
-            bool(CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID),
-            call_cloudflare,
-        ),
-        ("OpenRouter", openrouter_client, call_openrouter),
+        (name, *provider_map[name])
+        for name in order
+        if name in provider_map
     ]
     request_started = time.monotonic()
 
@@ -359,7 +374,7 @@ def call_ai(
 
         provider_started = time.monotonic()
         try:
-            print(f"[IA] Tentando provedor {name}.")
+            print(f"[IA] Tentando provedor {name} (feature={feature}, dificuldade={level}).")
             answer = function(
                 system_prompt,
                 user_prompt,

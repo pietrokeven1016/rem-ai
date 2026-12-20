@@ -1262,44 +1262,229 @@ def register_letter(character, user_id, now=None):
                            "A personagem escreveu sua primeira carta para o membro.", importance=5, now=now)
     return True
 
-def create_date(character, user_id, user_name="", now=None):
-    """Cria um encontro narrativo simples e registra o primeiro como marco."""
+_DATE_SCENES = {
+    "rem": [
+        "Rem convidou você para um passeio tranquilo pelo jardim ao entardecer, caminhando lado a lado enquanto conversam sem pressa.",
+        "Rem preparou um jantar simples com o prato favorito de vocês dois e ficou radiante só de ver você à mesa.",
+        "Rem levou você até uma colina calma para observar as estrelas e dividir histórias que nunca contou para mais ninguém.",
+        "Rem segurou sua mão com delicadeza durante uma caminhada pela vila, parando em cada vitrine que achava parecida com você.",
+        "Rem preparou chá quente e bolinhos caseiros para uma tarde de chuva só de vocês dois, sentados perto da janela.",
+        "Rem convidou você para colher flores no campo pela manhã e entrelaçou uma pequena coroa para guardar de lembrança.",
+        "Rem escolheu um banco silencioso perto do lago e apoiou a cabeça no seu ombro enquanto a brisa passava.",
+        "Rem organizou um piquenique discreto sob as árvores, com tudo dobrado com perfeição e um sorriso tímido o tempo inteiro.",
+        "Rem pediu para caminhar devagar na volta para casa, só para aproveitar mais alguns minutos segurando a sua mão.",
+        "Rem levou você até uma feira noturna iluminada por lanternas e dividiu um doce quente enquanto riam à toa.",
+    ],
+    "ram": [
+        "Ram aceitou caminhar com você e fingiu que não estava escolhendo exatamente o caminho mais bonito do trajeto.",
+        "Ram preparou um chá especial e reservou um tempo só para vocês dois — deixando claro que você deveria se sentir honrado.",
+        "Ram convidou você para uma pequena aventura pela cidade e, apesar das provocações constantes, não soltou sua mão.",
+        "Ram apareceu com duas batatas-doce assadas ainda quentes e sentou ao seu lado no terraço para ver o pôr do sol.",
+        "Ram arrastou você para uma livraria antiga, fingiu desinteresse e acabou comentando cada detalhe com um sorrisinho satisfeito.",
+        "Ram escolheu uma mesa na varanda sob a luz da lua e transformou uma conversa boba no melhor momento da semana.",
+        "Ram caminhou ao seu lado em passo lento, reclamando do vento só para ter desculpa de ficar mais perto.",
+        "Ram preparou uma noite tranquila longe de todo mundo, observando você com aquele olhar orgulhoso e carinhoso ao mesmo tempo.",
+        "Ram levou você para ver a vista do alto da mansão e admitiu, em voz baixa, que a companhia valia a pena.",
+        "Ram improvisou um passeio noturno sem avisar o destino e sorriu de canto quando percebeu que você estava se divertindo.",
+    ],
+}
+
+_SURPRISE_LINES = {
+    "rem": [
+        "Rem estava pensando em você e preparou uma pequena surpresa. Não é nada grandioso... Rem só queria ver você sorrir.",
+        "Rem passou a tarde inteira preparando um doce especial e um bilhete dobrado com cuidado, só porque lembrou de você.",
+        "Rem apareceu de repente com um chá recém-passado e um presente simples embrulhado em fita azul: 'É para você...'",
+        "Rem guardou uma flor prensada e escreveu algumas linhas sinceras sobre o quanto gosta de ter você por perto.",
+        "Rem organizou um cantinho aconchegante para quando você chegasse, com tudo do jeito que sabe que você prefere.",
+        "Rem acordou mais cedo só para fazer algo especial para você antes do dia começar, tentando esconder a vergonha no sorriso.",
+        "Rem trouxe uma lembrancinha discreta que viu por acaso e disse que não conseguiu evitar pensar em você na hora.",
+        "Rem preparou uma caixinha com pequenos mimos feitos à mão, esperando ansiosa para ver a sua reação.",
+    ],
+    "ram": [
+        "Não se acostume, mas Ram resolveu preparar algo para você. Não pergunte quanto tempo ela levou para decidir isso.",
+        "Ram deixou um mimo exatamente onde você iria encontrar e fingiu que foi pura coincidência — mas ficou esperando sua reação.",
+        "Ram preparou um chá impecável e um doce escolhido a dedo: 'Considere isso um privilégio raro.'",
+        "Ram apareceu com uma surpresa embrulhada sem alarde e desviou o olhar: 'Se não gostar, devolve.'",
+        "Ram reservou um momento inesperado só para vocês dois e entregou um pequeno presente com ar superior, mas os olhos brilhando.",
+        "Ram lembrou de algo que você comentou dias atrás e resolveu providenciar em segredo, só para provar que presta atenção.",
+        "Ram trouxe um presente discreto e elegante, fingindo indiferença enquanto esperava você abrir.",
+        "Ram surpreendeu você com um bilhete curto e direto — do tipo que ela jamais escreveria para qualquer outra pessoa.",
+    ],
+}
+
+_GIFT_IDEAS = {
+    "rem": [
+        ("um lenço azul bordado à mão", "Rem entregou um lenço azul bordado à mão com suas iniciais, corando enquanto dizia que costurou nos momentos livres."),
+        ("um pote de biscoitos amanteigados caseiros", "Rem apareceu com biscoitos amanteigados ainda mornos, dizendo que fez uma fornada especial só para você."),
+        ("um saquinho de chá de camomila selecionado", "Rem preparou um saquinho de chá de camomila para quando você estiver cansado, pedindo para você descansar bem."),
+        ("um pequeno amuleto feito com fita azul", "Rem amarrou uma fita azul em forma de amuleto e colocou na sua mão para dar sorte durante a semana."),
+    ],
+    "ram": [
+        ("uma batata-doce assada perfeitamente", "Ram apareceu com uma batata-doce assada no ponto exato e entregou metade: 'Não desperdice.'"),
+        ("um marcador de páginas elegante", "Ram jogou um marcador de páginas elegante na sua frente: 'Para você parar de dobrar a ponta dos livros.'"),
+        ("uma xícara de chá especial preparado por ela", "Ram serviu uma xícara de chá raro que guardava há dias, dizendo que só você merecia provar."),
+        ("uma fita rosa amarrada num embrulho pequeno", "Ram entregou um embrulho pequeno com fita rosa e desviou o olhar: 'Pegue logo antes que eu mude de ideia.'"),
+    ],
+}
+
+_DATE_INVITE_LINES = {
+    "rem": [
+        "Estava pensando em nós dois... você aceitaria sair comigo hoje? Use `/encontro` quando estiver pronto!",
+        "Faz um tempinho desde a nossa última caminhada juntos. Quer ter um `/encontro` comigo hoje?",
+        "Preparei um tempo livre só para nós. Quando quiser, chama `/encontro` para irmos juntos!",
+    ],
+    "ram": [
+        "Você anda quieto demais. Se tiver tempo livre, use `/encontro` — eu decidi que hoje você vai sair comigo.",
+        "Não é como se eu estivesse entediada, mas um `/encontro` hoje não seria má ideia. Vai aceitar?",
+        "Estou liberando um espaço na minha agenda para você. Use `/encontro` quando estiver pronto.",
+    ],
+}
+
+
+def _generate_romance_text(character, kind, user_name, row, fallback, ai_generator=None):
+    """Usa IA para variar falas românticas quando disponível, com fallback local seguro."""
+    if ai_generator is None:
+        return fallback
+    who = CHARACTER_NAMES.get(str(character).casefold(), "Rem")
+    nickname = str((row or {}).get("nickname") or "").strip()
+    target = nickname or str(user_name or "você").strip() or "você"
+    prompts = {
+        "encontro": (
+            f"Você é a narradora romântica de {who} (de Re:Zero). Escreva uma cena curta e variada "
+            f"de encontro entre {who} e {target}, em português natural, 2 a 3 frases, fiel à personalidade "
+            f"({'doce, dedicada e carinhosa' if who == 'Rem' else 'orgulhosa, provocadora e carinhosa nas entrelinhas'})."
+        ),
+        "surpresa": (
+            f"Escreva uma cena curta (2 a 3 frases) mostrando {who} preparando uma surpresa romântica "
+            f"para {target}, em português natural, fiel à personalidade de {who}."
+        ),
+        "date_invite": (
+            f"Escreva uma fala curta (1 a 2 frases) de {who} chamando {target} para um encontro no Discord "
+            f"e mencionando o comando `/encontro`."
+        ),
+        "gift": (
+            f"Escreva uma cena curta (1 a 2 frases) de {who} entregando um presente espontâneo para {target}, "
+            f"em português natural, fiel à personalidade de {who}."
+        ),
+    }
+    user_prompt = f"Gere uma variação nova e criativa. Evite repetir exatamente esta ideia: {fallback}"
+    try:
+        import inspect
+        kwargs = {"temperature": 0.92, "max_output_tokens": 200}
+        sig = inspect.signature(ai_generator)
+        if "feature" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
+            kwargs["feature"] = "romance"
+        generated = ai_generator(
+            prompts.get(kind, prompts["encontro"]),
+            user_prompt,
+            **kwargs,
+        )
+        text = str(generated or "").strip().strip('"').strip()
+        if 20 <= len(text) <= 600:
+            return text
+    except Exception:
+        pass
+    return fallback
+
+
+def create_date(character, user_id, user_name="", now=None, ai_generator=None, return_status=False):
+    """Cria um encontro narrativo variado e registra o primeiro como marco."""
     character = str(character or "").casefold()
     now = now or _now()
     row = get_row(character, user_id)
     if row.get("status") != "dating":
-        return "Vocês precisam estar namorando para marcar um encontro."
-    scenes = {
-        "rem": ["Rem convidou você para um passeio tranquilo, caminhando lado a lado enquanto conversam.",
-                "Rem preparou um jantar simples e ficou contente por poder passar a noite com você.",
-                "Rem levou você até um lugar calmo para observar o céu e dividir algumas histórias."],
-        "ram": ["Ram aceitou caminhar com você e fingiu que não estava escolhendo o caminho mais bonito.",
-                "Ram preparou um chá e reservou um tempo só para vocês dois.",
-                "Ram convidou você para uma pequena aventura e, apesar das provocações, aproveitou cada momento."]
-    }
-    scene = random.choice(scenes[character])
+        msg = "Vocês precisam estar namorando para marcar um encontro."
+        return (msg, False) if return_status else msg
+    fallback = random.choice(_DATE_SCENES[character])
+    scene = _generate_romance_text(character, "encontro", user_name, row, fallback, ai_generator=ai_generator)
     row["happiness"] = _clamp(int(row.get("happiness") or 0) + 6)
     row["last_seen_at"] = _iso(now)
     save_row(row)
     record_romantic_memory(character, user_id, "encontro", f"Encontro de {now.strftime('%d/%m/%Y %H:%M')}", scene, importance=4, now=now)
     record_romantic_memory(character, user_id, "primeiro_encontro", "Primeiro encontro", scene, importance=5, now=now)
-    return scene
+    return (scene, True) if return_status else scene
 
-def trigger_surprise(character, user_id, now=None):
+
+def trigger_surprise(character, user_id, now=None, user_name="", ai_generator=None, return_status=False):
+    character = str(character or "").casefold()
     row = get_row(character, user_id)
     if row.get("status") != "dating":
-        return "Uma surpresa romântica só faz sentido quando vocês estão namorando."
+        msg = "Uma surpresa romântica só faz sentido quando vocês estão namorando."
+        return (msg, False) if return_status else msg
     now = now or _now()
-    lines = {
-        "rem": "Rem estava pensando em você e preparou uma pequena surpresa. Não é nada grandioso... Rem só queria ver você sorrir.",
-        "ram": "Não se acostume, mas Ram resolveu preparar algo para você. Não pergunte quanto tempo ela levou para decidir isso."
-    }
+    fallback = random.choice(_SURPRISE_LINES[character])
+    text = _generate_romance_text(character, "surpresa", user_name, row, fallback, ai_generator=ai_generator)
     row.update({"surprise_pending": False, "last_surprise_at": _iso(now),
                 "next_surprise_at": _iso(now + timedelta(days=random.randint(14, 30))),
                 "happiness": _clamp(int(row.get("happiness") or 0) + 3)})
     save_row(row)
-    record_romantic_memory(character, user_id, "surpresa", f"Surpresa de {now.strftime('%d/%m/%Y %H:%M')}", lines[str(character).casefold()], importance=3, now=now)
-    return lines[str(character).casefold()]
+    record_romantic_memory(character, user_id, "surpresa", f"Surpresa de {now.strftime('%d/%m/%Y %H:%M')}", text, importance=3, now=now)
+    return (text, True) if return_status else text
+
+
+def spontaneous_initiatives(character, now=None, ai_generator=None):
+    """Gera iniciativas espontâneas para namoros ativos: convite para encontro, surpresa ou presente."""
+    if not enabled() or not supports(character):
+        return []
+    character = str(character).casefold()
+    now = now or _now()
+    initiatives = []
+    for row in list_dating(character):
+        habits = dict(row.get("habits") or {})
+        next_at = _parse(habits.get("next_initiative_at"))
+        surprise_due = bool(row.get("surprise_pending"))
+        if not surprise_due and next_at and now < next_at:
+            continue
+        # Se acabou de iniciar o namoro e ainda não tem agenda, agenda para 1-3 dias.
+        if not surprise_due and next_at is None:
+            habits["next_initiative_at"] = _iso(now + timedelta(days=random.randint(1, 3)))
+            row["habits"] = habits
+            save_row(row)
+            continue
+
+        user_id = str(row.get("user_id") or "")
+        user_name = str(row.get("user_name") or "você")
+        if surprise_due or random.random() < 0.35:
+            text, ok = trigger_surprise(
+                character, user_id, now=now, user_name=user_name,
+                ai_generator=ai_generator, return_status=True,
+            )
+            if ok:
+                row = get_row(character, user_id)
+                habits = dict(row.get("habits") or {})
+                habits["next_initiative_at"] = _iso(now + timedelta(days=random.randint(2, 4)))
+                row["habits"] = habits
+                save_row(row)
+                initiatives.append({"kind": "surprise", "row": row, "text": text})
+            continue
+
+        if random.random() < 0.5:
+            fallback = random.choice(_DATE_INVITE_LINES[character])
+            text = _generate_romance_text(
+                character, "date_invite", user_name, row, fallback, ai_generator=ai_generator,
+            )
+            habits["next_initiative_at"] = _iso(now + timedelta(days=random.randint(2, 4)))
+            row["habits"] = habits
+            save_row(row)
+            initiatives.append({"kind": "date_invite", "row": row, "text": text})
+        else:
+            item_name, fallback = random.choice(_GIFT_IDEAS[character])
+            text = _generate_romance_text(
+                character, "gift", user_name, row, fallback, ai_generator=ai_generator,
+            )
+            habits["next_initiative_at"] = _iso(now + timedelta(days=random.randint(2, 4)))
+            row["habits"] = habits
+            row["happiness"] = _clamp(int(row.get("happiness") or 0) + 2)
+            save_row(row)
+            record_romantic_memory(
+                character, user_id, "presente",
+                f"Presente espontâneo de {CHARACTER_NAMES[character]}",
+                text, importance=3, now=now,
+            )
+            initiatives.append({"kind": "gift", "row": row, "text": text, "item": item_name})
+    return initiatives
 
 def start_reconciliation(character, user_id, now=None):
     row = get_row(character, user_id)

@@ -2,6 +2,7 @@
 import asyncio
 import time
 import discord
+from routing import get_active_character, is_calling_rem_by_name
 
 
 async def _send_character_reply(message, content):
@@ -66,15 +67,37 @@ async def handle_ram_message(message, ctx):
     replied = await ctx["is_reply_to_ram"](message)
     is_ram_command = message.content.strip().lower().startswith("!ram_")
     called_by_name = ctx["is_calling_ram_by_name"](message.content)
-    if not mentioned and not replied and not is_ram_command and not called_by_name:
+    mentioned_rem_only = bool(
+        ctx.get("bot") and ctx["bot"].user and ctx["bot"].user in message.mentions
+        and not mentioned
+    )
+    called_rem = is_calling_rem_by_name(message.content)
+    ref_resolved = getattr(getattr(message, "reference", None), "resolved", None)
+    replied_rem = bool(
+        ref_resolved and ctx.get("bot") and ctx["bot"].user
+        and getattr(getattr(ref_resolved, "author", None), "id", None) == ctx["bot"].user.id
+    )
+    active_for_user = (
+        get_active_character(str(message.channel.id), user_id) == "ram"
+        and not mentioned_rem_only
+        and not called_rem
+        and not replied_rem
+    )
+    if not mentioned and not replied and not is_ram_command and not called_by_name and not active_for_user:
         print("[MENSAGEM IGNORADA] Ram: não houve menção, resposta, comando ou chamada pelo nome.")
         return
+    if not mentioned and not replied and not is_ram_command and not called_by_name:
+        is_reply_other = ctx.get("is_reply_to_another_user")
+        if is_reply_other and await is_reply_other(message):
+            return
     if called_by_name:
         print(f"[ROTEAMENTO] Ram reconheceu chamada pelo nome de {message.author.display_name}: {message.content[:100]!r}.")
     elif mentioned:
         print(f"[ROTEAMENTO] Ram recebeu menção direta de {message.author.display_name}.")
     elif replied:
         print(f"[ROTEAMENTO] Ram recebeu resposta direta de {message.author.display_name}.")
+    elif active_for_user:
+        print(f"[ROTEAMENTO] Ram respondeu pelo modo ativo de {message.author.display_name}.")
 
     now_loop = asyncio.get_running_loop()
     ctx["ram_last_activity_at"] = now_loop.time()

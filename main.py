@@ -104,6 +104,7 @@ def build_discord_intents():
     configured_intents.guilds = True
     configured_intents.messages = True
     configured_intents.message_content = True
+    configured_intents.members = True
     return configured_intents
 
 
@@ -2006,6 +2007,18 @@ async def on_message(message):
         print(
             f"[LISTENER] Exceção não tratada em on_message da Rem: "
             f"{type(error).__name__}: {str(error)[:350]}"
+        )
+
+
+@bot.event
+async def on_member_join(member):
+    try:
+        import welcome_events
+        await welcome_events.send_joint_welcome(bot, ram_bot, member)
+    except Exception as error:
+        print(
+            f"[BOAS-VINDAS] Exceção não tratada em on_member_join: "
+            f"{type(error).__name__}: {str(error)[:240]}"
         )
 
 

@@ -338,6 +338,27 @@ def _relationship_band(trust: int, affinity: int, irritation: int) -> str:
     return "neutral"
 
 
+def familiarity_style(character: str, relationship: dict | None) -> str:
+    """Diretriz objetiva de variação de resposta para a mesma pergunta conforme a intimidade."""
+    key = str(character or "").strip().casefold()
+    band = relationship_band(relationship)
+    if key == "rem":
+        return {
+            "close": "Como vocês são muito próximos, a mesma pergunta pode ganhar tom descontraído, brincadeiras carinhosas e intimidade natural.",
+            "friendly": "Como vocês têm boa convivência, responda com leveza, simpatia e pequenas aberturas pessoais sem forçar intimidade.",
+            "neutral": "Como a relação ainda é distante/neutra, dê uma resposta educada, clara e serena, sem piadas internas nem intimidade.",
+            "strained": "Como há desconforto recente, responda com polidez contida e objetividade, evitando brincadeiras ou proximidade.",
+            "hostile": "Como a relação está abalada, responda de forma educada porém fria e curta, mantendo distância.",
+        }[band]
+    return {
+        "close": "Como vocês são próximos, a mesma pergunta pode vir acompanhada de provocação leve, humor seco e confiança disfarçada.",
+        "friendly": "Como há simpatia, responda com ironia branda e abertura moderada, mantendo o porte orgulhoso.",
+        "neutral": "Como a relação ainda é distante/neutra, dê uma resposta educada, direta e um pouco reservada, sem intimidade.",
+        "strained": "Como há atrito, responda com secura polida e pouca paciência para brincadeiras.",
+        "hostile": "Como a relação está hostil, responda de modo breve, frio e distante.",
+    }[band]
+
+
 def describe_relationship(character: str, relationship: dict | None) -> str:
     """Converte o relacionamento individual em direção de atuação da personagem."""
     key = str(character or "").strip().casefold()
@@ -411,6 +432,7 @@ def describe_relationship(character: str, relationship: dict | None) -> str:
 RELAÇÃO INDIVIDUAL DE {name.upper()} COM ESTE MEMBRO
 - Estado interno: {band}.
 - Como agir: {behavior}
+- Adaptação por familiaridade: {familiarity_style(key, relationship)}
 - Não revele pontuações, níveis ou que existe um sistema de relacionamento.
 - A relação com Rem é independente da relação com Ram; não copie o julgamento da irmã.
 - Uma provocação isolada não significa inimizade. Considere intenção, contexto e repetição.

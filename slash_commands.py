@@ -154,6 +154,19 @@ def set_mentions(memory_module, user_id: str, character: str, allowed: bool) -> 
     )
 
 
+def _romance_ai_fn():
+    """Retorna providers.call_ai se houver alguma chave de IA configurada no ambiente."""
+    import os
+    keys = ("GEMINI_API_KEY", "GROQ_API_KEY", "CLOUDFLARE_API_TOKEN", "OPENROUTER_API_KEY")
+    if not any(os.getenv(k, "").strip() for k in keys):
+        return None
+    try:
+        import providers
+        return providers.call_ai
+    except Exception:
+        return None
+
+
 def list_promises(promises_module, character: str, user_id: str) -> str:
     rows = promises_module.list_user_promises(character, user_id, 10)
     label = _label(character)
@@ -468,6 +481,26 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             text = "Não consegui montar o ranking de afinidade agora."
         await interaction.followup.send(text[:1900], ephemeral=False)
 
+    async def rem(interaction: discord.Interaction):
+        import routing
+        routing.set_active_character(interaction.channel_id, interaction.user.id, "rem")
+        await interaction.response.send_message(
+            "Conversa alternada para a **Rem** neste canal. "
+            "Agora você pode falar normalmente sem precisar marcar ela. "
+            "Use `/ram` quando quiser alternar para a **Ram**.",
+            ephemeral=True,
+        )
+
+    async def ram(interaction: discord.Interaction):
+        import routing
+        routing.set_active_character(interaction.channel_id, interaction.user.id, "ram")
+        await interaction.response.send_message(
+            "Conversa alternada para a **Ram** neste canal. "
+            "Agora você pode falar normalmente sem precisar marcar ela. "
+            "Use `/rem` quando quiser voltar para a **Rem**.",
+            ephemeral=True,
+        )
+
     async def aniversario(interaction: discord.Interaction, data: str | None = None):
         await interaction.response.defer(ephemeral=False)
         memory = _memory_for(character, ctx)
@@ -597,6 +630,9 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         "carta": carta,
         "fofoca": fofoca,
     }
+    if character in {"rem", "ram"}:
+        callbacks["rem"] = rem
+        callbacks["ram"] = ram
     async def carta_echidna(interaction: discord.Interaction,
                             tema: str = ""):
         """A carta dela: sem despedida afetuosa, assinada 'E.'"""
@@ -1032,7 +1068,19 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         await interaction.response.defer(ephemeral=True)
         try:
             import romance
-            text = await asyncio.to_thread(romance.album_text, character, str(interaction.user.id))
+            import romance_media
+            uid = str(interaction.user.id)
+            row = await asyncio.to_thread(romance.get_row, character, uid)
+            if row.get("status") in {"dating", "ended"}:
+                memories = await asyncio.to_thread(romance.get_romantic_memories, character, uid, 8)
+                if memories:
+                    embeds, files = romance_media.build_album_cards(character, memories, max_cards=8)
+                    kwargs = {"embeds": embeds, "ephemeral": True}
+                    if files:
+                        kwargs["files"] = files
+                    await interaction.followup.send(**kwargs)
+                    return
+            text = await asyncio.to_thread(romance.album_text, character, uid)
         except Exception as error:
             print(f"[SLASH] album {character}: {type(error).__name__}")
             text = "Não consegui abrir o álbum agora."
@@ -1056,12 +1104,31 @@ def _build_character_commands(character: str, ctx: dict) -> list:
 
     async def surpresa(interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=False)
+        ok = False
         try:
             import romance
-            text = await asyncio.to_thread(romance.trigger_surprise, character, str(interaction.user.id))
+            import romance_media
+            ai_fn = _romance_ai_fn()
+            text, ok = await asyncio.to_thread(
+                romance.trigger_surprise,
+                character,
+                str(interaction.user.id),
+                user_name=_display(interaction.user),
+                ai_generator=ai_fn,
+                return_status=True,
+            )
         except Exception as error:
             print(f"[SLASH] surpresa {character}: {type(error).__name__}")
             text = "Não consegui preparar uma surpresa agora."
+        if ok:
+            embed, file = romance_media.build_romance_embed(
+                character, "surpresa", text, footer=f"Para {_display(interaction.user)}"
+            )
+            kwargs = {"embed": embed, "ephemeral": False}
+            if file is not None:
+                kwargs["file"] = file
+            await interaction.followup.send(**kwargs)
+            return
         await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def reconciliar(interaction: discord.Interaction):
@@ -1109,24 +1176,49 @@ def _build_character_commands(character: str, ctx: dict) -> list:
 
     async def encontro(interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=False)
+        ok = False
         try:
             import romance
-            text = await asyncio.to_thread(romance.create_date, character, str(interaction.user.id), getattr(interaction.user, "display_name", "membro"))
+            import romance_media
+            ai_fn = _romance_ai_fn()
+            text, ok = await asyncio.to_thread(
+                romance.create_date,
+                character,
+                str(interaction.user.id),
+                _display(interaction.user),
+                ai_generator=ai_fn,
+                return_status=True,
+            )
         except Exception as error:
             print(f"[SLASH] encontro {character}: {type(error).__name__}")
             text = "Não consegui organizar o encontro agora."
+        if ok:
+            embed, file = romance_media.build_romance_embed(
+                character, "encontro", text, footer=f"Com {_display(interaction.user)}"
+            )
+            kwargs = {"embed": embed, "ephemeral": False}
+            if file is not None:
+                kwargs["file"] = file
+            await interaction.followup.send(**kwargs)
+            return
         await interaction.followup.send(text[:1900], ephemeral=False)
 
     if str(character).casefold() in {"rem", "ram"}:
+        for removed in (
+            "sem_mencoes",
+            "resetar_conversa",
+            "humor",
+            "minhas_promessas",
+            "carta",
+        ):
+            callbacks.pop(removed, None)
         callbacks["namorar"] = namorar
         callbacks["terminar"] = terminar
         callbacks["status_namoro"] = status_namoro
-        callbacks["nosso_resumo"] = nosso_resumo
         callbacks["album"] = album
         callbacks["apelido"] = apelido
         callbacks["surpresa"] = surpresa
         callbacks["reconciliar"] = reconciliar
-        callbacks["preferencias_casal"] = preferencias_casal
         callbacks["primeiras_vezes"] = primeiras_vezes
         callbacks["tempo_juntos"] = tempo_juntos
         callbacks["encontro"] = encontro
@@ -1191,6 +1283,8 @@ DESCRIPTIONS = {
     "timeline": "A história de vocês em ordem",
     "ranking": "Quem mais conversa com a personagem",
     "ranking_afinidade": "Quem tem maior afinidade com a personagem",
+    "rem": "Alterna a conversa neste canal para a Rem (sem precisar marcar)",
+    "ram": "Alterna a conversa neste canal para a Ram (sem precisar marcar)",
     "aniversario": "Registra ou consulta o seu aniversário (DD/MM)",
     "presente": "Dá um presente à personagem",
     "carta": "A personagem escreve uma carta curta para você",
