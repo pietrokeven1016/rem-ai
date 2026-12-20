@@ -151,18 +151,23 @@ class ProvasFluxoTests(unittest.TestCase):
 
     def test_public_user_can_play_and_owner_only_admin(self):
         other_id = "111111111111111"
-        self.assertTrue(provas_acesso.is_allowed(other_id))
-        self.assertFalse(provas_acesso.is_owner(other_id))
-        self.assertTrue(provas_acesso.is_owner(self.owner_id))
+        previous_mode = provas_acesso.access_mode()
+        provas_acesso.set_access("public")
+        try:
+            self.assertTrue(provas_acesso.is_allowed(other_id))
+            self.assertFalse(provas_acesso.is_owner(other_id))
+            self.assertTrue(provas_acesso.is_owner(self.owner_id))
 
-        self.store.save_progress(other_id, current_stage="P1", status="jogando")
-        with (
-            patch.object(provas_memoria, "has_progress", self.store.has_progress),
-            patch.object(provas_engine, "memoria", self.store),
-        ):
-            res = bot_echidna._check_trial_answer(other_id, "ESPELHO")
-        self.assertEqual(res["kind"], "avancou")
-        self.assertEqual(res["next"], "P2")
+            self.store.save_progress(other_id, current_stage="P1", status="jogando")
+            with (
+                patch.object(provas_memoria, "has_progress", self.store.has_progress),
+                patch.object(provas_engine, "memoria", self.store),
+            ):
+                res = bot_echidna._check_trial_answer(other_id, "ESPELHO")
+            self.assertEqual(res["kind"], "avancou")
+            self.assertEqual(res["next"], "P2")
+        finally:
+            provas_acesso.set_access(previous_mode)
 
     def test_bot_echidna_evaluates_p1_answer_for_owner(self):
         self.store.save_progress(self.owner_id, current_stage="P1", status="jogando")

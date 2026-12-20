@@ -113,6 +113,25 @@ def test_ranking_skips_zero_interactions():
     assert "ainda não conversou" in it.ranking_report("ram", rows)
 
 
+def test_affinity_ranking_orders_by_affinity_and_uses_medals():
+    rows = [
+        {"display_name": "Ana", "interaction_count": 50, "affinity_score": 72, "trust_score": 60},
+        {"display_name": "Pietro", "interaction_count": 20, "affinity_score": 94, "trust_score": 80},
+        {"display_name": "Lucas", "interaction_count": 10, "affinity_score": 61, "trust_score": 55},
+    ]
+    text = it.affinity_ranking_report("echidna", rows)
+    assert "Ranking de afinidade com a Echidna" in text
+    assert text.index("Pietro") < text.index("Ana") < text.index("Lucas")
+    assert "🥇 Pietro — afinidade 94/100" in text
+    assert "🥈 Ana — afinidade 72/100" in text
+    assert "🥉 Lucas — afinidade 61/100" in text
+
+
+def test_affinity_ranking_skips_zero_interactions():
+    rows = [{"display_name": "Zé", "interaction_count": 0, "affinity_score": 50}]
+    assert "não criou afinidade" in it.affinity_ranking_report("rem", rows)
+
+
 # ---------------------------------------------------------------------
 # Aniversário
 # ---------------------------------------------------------------------

@@ -317,3 +317,26 @@ def test_send_falls_back_when_reply_fails():
 class _FakeResponse:
     status = 400
     reason = "Bad Request"
+
+
+def test_active_ram_mode_routes_without_mention():
+    import routing
+
+    routing.clear_active_characters()
+    try:
+        ctx, calls = _make_ctx()
+        channel = FakeChannel(cid=42, name="rem-chat")
+        user = FakeUser(1, "Pietro")
+        routing.set_active_character(channel.id, user.id, "ram")
+
+        message = FakeMessage("tudo bem?", user, channel)
+        _run(bot_rem.handle_rem_message(message, ctx))
+        assert message.replies == []
+        assert calls == []
+
+        # Se chamar a Rem pelo nome explicitamente, a Rem responde mesmo no modo Ram
+        message_to_rem = FakeMessage("oi Rem, tudo bem?", user, channel)
+        _run(bot_rem.handle_rem_message(message_to_rem, ctx))
+        assert len(message_to_rem.replies) == 1
+    finally:
+        routing.clear_active_characters()

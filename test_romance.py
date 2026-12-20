@@ -350,3 +350,417 @@ def test_prompt_block_by_stage(db):
 def test_status_text_never_shows_numbers():
     text = romance.status_text("rem", {"status": "dating", "happiness": 72}, "Ana")
     assert "feliz" in text and "72" not in text
+
+
+# ------------------------------------------------- recursos do namoro v17
+
+def _dating_row(character="rem", user="42", since=None):
+    row = romance.set_protected(character, user, "Ana", True, NOW)
+    row.update({"since": since or NOW.isoformat(), "happiness": 80})
+    romance.save_row(row)
+    return row
+
+
+def test_romantic_memories_are_separate_and_idempotent(db):
+    _dating_row()
+    first = romance.record_romantic_memory(
+        "rem", "42", "desafio", "Assunto para acompanhar: competição",
+        "Hoje perdi uma competição importante.", importance=4, follow_up_status="open", now=NOW)
+    second = romance.record_romantic_memory(
+        "rem", "42", "desafio", "Assunto para acompanhar: competição",
+        "Texto duplicado", importance=4, follow_up_status="open", now=NOW)
+    assert first and second
+    assert len([m for m in db.tables["romance_memories"] if m["character"] == "rem"]) == 1
+    assert not db.tables.get("emotional_memories")
+
+
+def test_romantic_memory_is_not_saved_without_dating(db):
+    assert romance.record_romantic_memory("rem", "42", "desafio", "Prova", "Texto") is None
+    assert db.tables.get("romance_memories", []) == []
+
+
+def test_conversation_captures_life_event_as_follow_up(db):
+    _dating_row()
+    count = romance.capture_romantic_message(
+        "rem", "42", "Hoje foi um dia horrível, perdi uma competição que estava tentando vencer há semanas.", now=NOW)
+    memories = romance.get_romantic_memories("rem", "42")
+    assert count == 1
+    assert memories[0]["kind"] == "desafio"
+    assert memories[0]["follow_up_status"] == "open"
+    assert "competição" in memories[0]["context"]
+
+
+def test_conversation_learns_affection_preference_and_habit(db):
+    _dating_row()
+    romance.capture_romantic_message("rem", "42", "Eu gosto quando você se lembra das pequenas coisas.", now=NOW)
+    romance.capture_romantic_message("rem", "42", "Eu gosto quando você se lembra de algo que eu contei.", now=NOW + timedelta(days=1))
+    row = romance.get_row("rem", "42")
+    assert "gestos" in row["preferences"]
+    assert "gestos" in row["habits"]
+
+
+def test_explicit_inside_joke_is_remembered_but_laughter_alone_is_not(db):
+    _dating_row()
+    assert romance.capture_romantic_message("rem", "42", "kkkkkkkk isso foi engraçado", now=NOW) == 0
+    assert romance.capture_romantic_message("rem", "42", "Lembra daquela vez que você queimou o jantar? Nossa piada interna!", now=NOW) >= 1
+    row = romance.get_row("rem", "42")
+    assert row["inside_jokes"]
+
+
+def test_sensitive_personal_information_is_not_captured(db):
+    _dating_row()
+    count = romance.capture_romantic_message(
+        "rem", "42", "Recebi um diagnóstico e comecei um medicamento novo.", now=NOW)
+    assert count == 0
+    assert not [m for m in db.tables.get("romance_memories", []) if m["character"] == "rem"]
+
+
+def test_encounter_creates_event_and_increases_happiness(db):
+    row = _dating_row()
+    old_happiness = row["happiness"]
+    scene = romance.create_date("rem", "42", "Ana", NOW + timedelta(days=1))
+    current = romance.get_row("rem", "42")
+    memories = romance.get_romantic_memories("rem", "42")
+    assert "Rem" in scene
+    assert current["happiness"] == old_happiness + 6
+    assert {m["kind"] for m in memories} >= {"encontro", "primeiro_encontro"}
+
+
+def test_gifts_increase_happiness_and_keep_only_one_first_gift_milestone(db):
+    row = _dating_row()
+    before = row["happiness"]
+
+    assert romance.register_gift("rem", "42", "um buquê", NOW)
+    assert romance.register_gift("rem", "42", "um livro", NOW + timedelta(days=1))
+
+    current = romance.get_row("rem", "42")
+    gifts = romance.get_romantic_memories("rem", "42", limit=100, kind="presente")
+    firsts = romance.get_romantic_memories("rem", "42", limit=100, kind="primeiro_presente")
+    assert current["happiness"] == before + 10
+    assert len(firsts) == 1
+    assert len(gifts) == 2
+    assert any(item["title"] == "Primeiro presente" for item in gifts)
+    assert any(item["title"].startswith("Presente: um livro —") for item in gifts)
+
+
+def test_nickname_and_preference_can_be_set(db):
+    _dating_row()
+    success, _ = romance.set_nickname("rem", "42", "meu raio de sol")
+    assert success is True
+    success, _ = romance.set_preference("rem", "42", "conversar sobre meu dia")
+    assert success is True
+    assert romance.get_row("rem", "42")["nickname"] == "meu raio de sol"
+    assert "conversar sobre meu dia" in romance.preferences_text("rem", "42")
+
+
+def test_anniversary_is_registered_only_once_and_time_together_is_calculated(db):
+    since = (NOW - timedelta(days=30)).isoformat()
+    row = _dating_row(since=since)
+    row["last_tick_day"] = NOW.date().isoformat()
+    row["last_anniversary_months"] = 0
+    romance.save_row(row)
+    result = romance.daily_tick("rem", lambda _uid: FRIEND, NOW)
+    assert len([item for item in result if item["action"] == "anniversary"]) == 1
+    result_again = romance.daily_tick("rem", lambda _uid: FRIEND, NOW)
+    assert not [item for item in result_again if item["action"] == "anniversary"]
+    assert "1 mês completo" in romance.time_together_text("rem", "42", NOW)
+
+
+def test_monthly_count_handles_end_of_month_dates():
+    jan_31 = datetime(2026, 1, 31, 12, 0, tzinfo=timezone.utc)
+    feb_28 = datetime(2026, 2, 28, 12, 0, tzinfo=timezone.utc)
+    assert romance.months_together(jan_31, feb_28) == 1
+
+
+def test_good_breakup_can_end_as_friendship(db):
+    _dating_row()
+    text, ended = romance.end_relationship("rem", "42", "Ana", reason="membro", now=NOW)
+    row = romance.get_row("rem", "42")
+    assert ended and "amizade" in text.lower()
+    assert row["end_tone"] == "amigavel"
+    assert "[Amizade após o namoro]" in romance.build_prompt_block("rem", "42", "Ana")
+
+
+def test_new_relationship_after_breakup_clears_old_conflict_and_end_state(db):
+    row = _dating_row(since=(NOW - timedelta(days=90)).isoformat())
+    row["conflict_reason"] = "um comentário antigo a deixou magoada"
+    row["reconciliation_pending"] = True
+    romance.save_row(row)
+    romance.end_relationship("rem", "42", "Ana", reason="membro", now=NOW)
+
+    _, accepted = romance.request_dating("rem", "42", "Ana", FRIEND, now=NOW + timedelta(days=30))
+    current = romance.get_row("rem", "42")
+    assert accepted is True
+    assert current["since"] == (NOW + timedelta(days=30)).isoformat()
+    assert current["end_tone"] == ""
+    assert current["ended_at"] is None
+    assert current["conflict_reason"] == ""
+    assert current["reconciliation_pending"] is False
+
+
+def test_ended_relationship_does_not_reactivate_romantic_prompt():
+    row = romance._fresh_row("rem", "42", "Ana")
+    row.update({"status": "ended", "interest": 100, "end_tone": "amigavel"})
+    romance.save_row(row)
+    prompt = romance.build_prompt_block("rem", "42", "Ana")
+    assert "[Amizade após o namoro]" in prompt
+    assert "começa a gostar" not in prompt
+
+
+def test_sister_reacts_with_protection_without_romantic_triangle(db):
+    _dating_row("ram")
+    own = romance.get_row("rem", "42")
+    own["interest"] = 100
+    romance.save_row(own)
+
+    prompt = romance.build_prompt_block("rem", "42", "Ana")
+    assert "[Relacionamento da irmã]" in prompt
+    assert "Não dispute romanticamente" in prompt
+    assert "começa a gostar" not in prompt
+
+
+def test_deep_relationship_phase_changes_prompt_guidance(db):
+    _dating_row(since=(NOW - timedelta(days=100)).isoformat())
+    for index in range(8):
+        romance.record_romantic_memory("rem", "42", "momento", f"Momento {index}",
+            "Um momento importante do casal.", now=NOW - timedelta(days=20-index))
+    row = romance.get_row("rem", "42")
+    assert romance.relationship_phase(row, NOW) == "profundo"
+    prompt = romance.build_prompt_block("rem", "42", "Ana")
+    assert "A relação tem história" in prompt
+
+
+def test_sister_opinion_needs_positive_relationship_events(db):
+    _dating_row("ram")
+    romance._update_sister_opinion("rem", "42")
+    assert romance.get_row("rem", "42")["sister_opinion"] == "observando"
+    romance.record_romantic_memory("ram", "42", "encontro", "Passeio juntos", "Tiveram um passeio bom.", now=NOW)
+    romance.record_romantic_memory("ram", "42", "presente", "Um presente", "Ela recebeu um presente.", now=NOW + timedelta(days=1))
+    romance._update_sister_opinion("rem", "42")
+    assert romance.get_row("rem", "42")["sister_opinion"] == "aprovando"
+
+
+def test_sister_becomes_concerned_when_relationship_has_unresolved_conflict(db):
+    row = _dating_row("ram")
+    row["happiness"] = 95
+    row["conflict_reason"] = "um comentário recente a deixou magoada"
+    romance.save_row(row)
+    romance.record_romantic_memory("ram", "42", "encontro", "Passeio juntos", "Tiveram um passeio bom.", now=NOW)
+    romance.record_romantic_memory("ram", "42", "presente", "Um presente", "Ela recebeu um presente.", now=NOW)
+    romance._update_sister_opinion("rem", "42")
+    assert romance.get_row("rem", "42")["sister_opinion"] == "preocupada"
+
+
+def test_sister_is_notified_when_a_relationship_ends(db):
+    _dating_row("ram")
+    romance.end_relationship("ram", "42", "Ana", reason="tristeza", now=NOW)
+    news = romance.get_romantic_memories("rem", "42", kind="noticia_termino_irma")
+    assert news and "terminou com Ana" in news[0]["title"]
+    assert romance.get_row("rem", "42")["sister_opinion"] == "preocupada"
+    assert "terminou o relacionamento" in romance.build_prompt_block("rem", "42", "Ana")
+
+
+def test_anniversary_message_is_written_as_a_personal_letter():
+    rem = romance.anniversary_line("rem", "Ana", 1)
+    ram = romance.anniversary_line("ram", "Ana", 2)
+    assert "carta da Rem" in rem and "1 mês" in rem
+    assert "carta que Ram" in ram and "2 meses" in ram
+
+
+def test_reconciliation_sets_prompt_state(db):
+    _dating_row()
+    row = romance.get_row("rem", "42")
+    row["conflict_reason"] = "um comentário recente a deixou magoada"
+    romance.save_row(row)
+    text = romance.start_reconciliation("rem", "42")
+    assert "ouvir" in text.lower()
+    assert romance.get_row("rem", "42")["reconciliation_pending"] is True
+
+
+def test_apology_starts_reconciliation_without_erasing_the_hurt(db):
+    row = _dating_row()
+    row["conflict_reason"] = "um comentário recente a deixou magoada"
+    romance.save_row(row)
+    romance.capture_romantic_message("rem", "42", "Desculpa.", now=NOW)
+    current = romance.get_row("rem", "42")
+    assert current["reconciliation_pending"] is True
+    assert current["conflict_reason"]
+    assert "ainda sensível" in romance.build_prompt_block("rem", "42", "Ana")
+
+
+def test_later_commitment_completes_reconciliation_gradually(db):
+    row = _dating_row()
+    row["conflict_reason"] = "um comentário recente a deixou magoada"
+    row["reconciliation_pending"] = True
+    romance.save_row(row)
+    romance.capture_romantic_message(
+        "rem", "42", "Prometo que não vou repetir e vou fazer diferente.", now=NOW)
+    current = romance.get_row("rem", "42")
+    assert current["conflict_reason"] == ""
+    assert current["reconciliation_pending"] is False
+    assert romance.get_romantic_memories("rem", "42", kind="reconciliacao")
+
+
+def test_long_absence_gets_a_one_time_relationship_greeting(db):
+    row = _dating_row()
+    row["last_seen_at"] = _ago(days=10)
+    romance.save_row(row)
+    romance.register_interaction("rem", "42", "Ana", FRIEND, NOW)
+    first = romance.build_prompt_block("rem", "42", "Ana")
+    second = romance.build_prompt_block("rem", "42", "Ana")
+    assert "sentiu sua falta" in first
+    assert "sentiu sua falta" not in second
+
+
+def test_unrelated_good_news_does_not_resolve_an_open_romantic_memory(db):
+    _dating_row()
+    romance.capture_romantic_message(
+        "rem", "42", "Hoje perdi uma competição importante que tentei vencer por semanas.", now=NOW)
+    romance.capture_romantic_message(
+        "rem", "42", "Consegui preparar uma receita nova para o jantar.", now=NOW + timedelta(days=15))
+    challenge = next(m for m in romance.get_romantic_memories("rem", "42", 30) if m["kind"] == "desafio")
+    assert challenge["follow_up_status"] == "open"
+
+
+def test_due_surprise_is_added_to_prompt_once_and_uses_variable_delay(db):
+    row = _dating_row()
+    row["next_surprise_at"] = _ago(days=1)
+    romance.save_row(row)
+    romance.register_interaction("rem", "42", "Ana", FRIEND, NOW, user_message="Oi, Rem!")
+    updated = romance.get_row("rem", "42")
+    assert updated["surprise_pending"] is True
+    assert romance._parse(updated["next_surprise_at"]) > NOW
+    assert "Prepare agora uma pequena surpresa" in romance.build_prompt_block("rem", "42", "Ana")
+
+
+def test_sister_receives_separate_romantic_news(db):
+    _seed_interest("ram", "42", 80)
+    text, accepted = romance.request_dating("ram", "42", "Ana", FRIEND, NOW)
+    assert accepted is True
+    memories = romance.get_romantic_memories("rem", "42", kind="noticia_irma")
+    assert memories and "Ram começou a namorar Ana" in memories[0]["title"]
+
+
+def test_same_member_cannot_date_both_sisters(db):
+    _seed_interest("rem", "42", 80)
+    _, first = romance.request_dating("rem", "42", "Ana", FRIEND, NOW)
+    _seed_interest("ram", "42", 80)
+    response, second = romance.request_dating("ram", "42", "Ana", FRIEND, NOW)
+    assert first is True and second is False
+    assert "Rem já está" in response
+
+
+def test_register_interaction_preserves_preferences_and_jokes_together(db):
+    _dating_row()
+    message = (
+        "Eu gosto quando você se lembra das pequenas coisas. "
+        "Lembra daquela vez que você queimou o jantar? Nossa piada interna!"
+    )
+    romance.register_interaction("rem", "42", "Ana", FRIEND, NOW, user_message=message)
+    row = romance.get_row("rem", "42")
+    assert row["preferences"]
+    assert row["inside_jokes"]
+    assert row["last_seen_at"] == NOW.isoformat()
+
+
+def test_follow_up_event_can_be_resolved_in_a_later_conversation(db):
+    _dating_row()
+    romance.capture_romantic_message(
+        "rem", "42", "Hoje perdi uma competição importante que tentei vencer por semanas.", now=NOW)
+    romance.capture_romantic_message(
+        "rem", "42", "Consegui vencer aquela competição depois de treinar bastante!", now=NOW + timedelta(days=15))
+    memories = romance.get_romantic_memories("rem", "42", limit=20)
+    challenge = next(m for m in memories if m["kind"] == "desafio")
+    assert challenge["follow_up_status"] == "resolved"
+    assert "Consegui vencer aquela competição" in challenge["resolution_context"]
+
+
+def test_generic_follow_up_resolves_recently_recalled_challenge(db):
+    _dating_row()
+    romance.capture_romantic_message(
+        "rem", "42", "Hoje perdi uma competição importante que tentei vencer por semanas.", now=NOW)
+    prompt = romance.build_prompt_block("rem", "42", "Ana")
+    assert "Lembrança romântica" in prompt
+    romance.capture_romantic_message("rem", "42", "Consegui sim!", now=NOW + timedelta(hours=1))
+    challenge = next(m for m in romance.get_romantic_memories("rem", "42", 30) if m["kind"] == "desafio")
+    assert challenge["follow_up_status"] == "resolved"
+
+
+def test_irrelevant_loss_is_not_captured_as_a_romantic_event(db):
+    _dating_row()
+    count = romance.capture_romantic_message(
+        "rem", "42", "Perdi minha chave de casa hoje e fiquei procurando por toda parte.", now=NOW)
+    assert count == 0
+    assert not [m for m in db.tables.get("romance_memories", []) if m["character"] == "rem"]
+
+
+def test_one_time_surprise_instruction_is_consumed_after_prompt(db):
+    row = _dating_row()
+    row["surprise_pending"] = True
+    romance.save_row(row)
+    first_prompt = romance.build_prompt_block("rem", "42", "Ana")
+    second_prompt = romance.build_prompt_block("rem", "42", "Ana")
+    assert "Prepare agora uma pequena surpresa" in first_prompt
+    assert "Prepare agora uma pequena surpresa" not in second_prompt
+
+
+def test_romantic_memory_cleanup_only_removes_selected_character(db):
+    _dating_row("rem")
+    _dating_row("ram")
+    romance.record_romantic_memory("rem", "42", "momento", "Rem moment", "Memória Rem")
+    romance.record_romantic_memory("ram", "42", "momento", "Ram moment", "Memória Ram")
+    romance.clear_user_romance_data("rem", "42")
+    assert romance.get_row("rem", "42")["status"] == "none"
+    assert romance.get_row("ram", "42")["status"] == "dating"
+    assert romance.get_romantic_memories("rem", "42") == []
+    ram_memories = romance.get_romantic_memories("ram", "42")
+    assert ram_memories
+    assert not [item for item in ram_memories if item["kind"] == "noticia_irma"]
+
+
+def test_romance_media_embeds_attach_all_four_images():
+    import romance_media
+
+    for char in ("rem", "ram"):
+        for kind in ("encontro", "surpresa"):
+            embed, file = romance_media.build_romance_embed(char, kind, "Cena especial")
+            assert embed.image.url == f"attachment://{kind}_{char}.png"
+            assert file is not None
+            assert file.filename == f"{kind}_{char}.png"
+
+
+def test_create_date_and_surprise_support_ai_and_fallback(db):
+    _dating_row("rem")
+
+    text_ai, ok = romance.create_date(
+        "rem", "42", "Pietro",
+        ai_generator=lambda *a, **kw: "Rem segurou sua mão sob as lanternas da vila.",
+        return_status=True,
+    )
+    assert ok is True
+    assert "lanternas da vila" in text_ai
+
+    # Se a IA falhar, cai no fallback variado sem quebrar
+    def broken_ai(*a, **kw):
+        raise RuntimeError("offline")
+
+    text_fb, ok_fb = romance.trigger_surprise(
+        "rem", "42", user_name="Pietro", ai_generator=broken_ai, return_status=True
+    )
+    assert ok_fb is True
+    assert "Rem" in text_fb
+
+
+def test_spontaneous_initiatives_fire_when_due(db):
+    now = datetime(2026, 12, 19, 20, 0, tzinfo=timezone.utc)
+    past = (now - timedelta(hours=2)).isoformat()
+    row = _dating_row("ram")
+    row["habits"] = {"next_initiative_at": past}
+    romance.save_row(row)
+
+    initiatives = romance.spontaneous_initiatives("ram", now=now)
+    assert len(initiatives) == 1
+    assert initiatives[0]["kind"] in {"surprise", "date_invite", "gift"}
+    assert initiatives[0]["text"]
+    # Na sequência imediata, respeita o cooldown e não dispara de novo
+    assert romance.spontaneous_initiatives("ram", now=now) == []
