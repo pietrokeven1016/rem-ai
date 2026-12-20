@@ -110,7 +110,7 @@ class ProviderPayloadTests(unittest.TestCase):
             p.provider_cooldowns["Groq"] = 0
             p.call_gemini = Mock(side_effect=RuntimeError("temporary"))
             p.call_groq = Mock(return_value="resposta Groq")
-            result = p.call_ai("system", "user")
+            result = p.call_ai("system", "user", difficulty="normal")
             self.assertEqual(result, "resposta Groq")
             p.call_gemini.assert_called_once()
             p.call_groq.assert_called_once()

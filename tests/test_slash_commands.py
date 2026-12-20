@@ -228,14 +228,14 @@ def test_character_commands_are_registered():
     slash.register_character_commands(tree, "rem", ctx)
     names = {command.name for command in tree.get_commands()}
     assert names == {
-        "resetar_conversa", "limpar_memoria", "confirmar_limpeza",
-        "cancelar_limpeza", "sem_mencoes", "aceitar_mencoes",
-        "minhas_promessas", "perfil", "diario", "humor", "relacao",
+        "limpar_memoria", "confirmar_limpeza",
+        "cancelar_limpeza", "aceitar_mencoes",
+        "perfil", "diario", "relacao",
         "consequencias", "assuntos", "timeline", "ranking", "ranking_afinidade",
-        "aniversario",
-        "presente", "carta", "fofoca",
-        "namorar", "terminar", "status_namoro", "nosso_resumo", "album",
-        "apelido", "surpresa", "reconciliar", "preferencias_casal",
+        "rem", "ram", "aniversario",
+        "presente", "fofoca",
+        "namorar", "terminar", "status_namoro", "album",
+        "apelido", "surpresa", "reconciliar",
         "primeiras_vezes", "tempo_juntos", "encontro",
     }
 
@@ -294,10 +294,42 @@ def test_rem_tree_holds_character_and_admin_commands():
     slash.register_character_commands(tree, "rem", ctx)
     slash.register_admin_commands(tree, ctx)
     names = {command.name for command in tree.get_commands()}
-    assert len(names) == 38  # 32 de personagem + 6 de administração
+    assert len(names) == 33  # 27 de personagem + 6 de administração
     assert "admin_relacoes" in names
     assert "perfil" in names
     assert "ranking_afinidade" in names
+    assert "rem" in names
+    assert "ram" in names
+
+
+def test_rem_and_ram_slash_commands_switch_active_character():
+    import asyncio
+    import discord
+    import routing
+
+    routing.clear_active_characters()
+    try:
+        client = discord.Client(intents=discord.Intents.none())
+        tree = discord.app_commands.CommandTree(client)
+        ctx = {"memory": FakeMemory(), "memory_ram": FakeMemory(), "promises": FakePromises()}
+        slash.register_character_commands(tree, "rem", ctx)
+
+        ram_cmd = next(c for c in tree.get_commands() if c.name == "ram")
+        rem_cmd = next(c for c in tree.get_commands() if c.name == "rem")
+
+        interaction = _fake_interaction(uid=777)
+        interaction.channel_id = 555
+        asyncio.run(ram_cmd.callback(interaction))
+        assert routing.get_active_character(555, 777) == "ram"
+        assert "Ram" in interaction.answer()
+
+        interaction2 = _fake_interaction(uid=777)
+        interaction2.channel_id = 555
+        asyncio.run(rem_cmd.callback(interaction2))
+        assert routing.get_active_character(555, 777) == "rem"
+        assert "Rem" in interaction2.answer()
+    finally:
+        routing.clear_active_characters()
 
 
 def test_ranking_afinidade_slash_command_returns_ranking():
@@ -445,6 +477,7 @@ PRIVATE_COMMANDS = {
     "cancelar_limpeza", "sem_mencoes", "aceitar_mencoes",
     "status_namoro", "nosso_resumo", "album", "apelido",
     "reconciliar", "preferencias_casal", "primeiras_vezes", "tempo_juntos",
+    "rem", "ram",
 }
 
 
@@ -533,11 +566,3 @@ def test_main_register_is_guarded_and_syncs_both_trees():
     trecho = texto[texto.index("async def on_ready"):]
     trecho = trecho[:trecho.index("print(\n        \"[INTENTS]")]
     assert "ram_command_tree.sync()" in trecho or "ram_command_tree" in trecho
-    return
-
-    source = inspect.getsource(main_module._register_slash_commands)
-    assert "_slash_commands_registered" in source
-    assert "if _slash_commands_registered" in source
-
-    ready = inspect.getsource(main_module.on_ready)
-    assert "ram_command_tree" in ready, "on_ready da Rem deve sincronizar a Ram também"

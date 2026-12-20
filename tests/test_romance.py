@@ -716,3 +716,51 @@ def test_romantic_memory_cleanup_only_removes_selected_character(db):
     ram_memories = romance.get_romantic_memories("ram", "42")
     assert ram_memories
     assert not [item for item in ram_memories if item["kind"] == "noticia_irma"]
+
+
+def test_romance_media_embeds_attach_all_four_images():
+    import romance_media
+
+    for char in ("rem", "ram"):
+        for kind in ("encontro", "surpresa"):
+            embed, file = romance_media.build_romance_embed(char, kind, "Cena especial")
+            assert embed.image.url == f"attachment://{kind}_{char}.png"
+            assert file is not None
+            assert file.filename == f"{kind}_{char}.png"
+
+
+def test_create_date_and_surprise_support_ai_and_fallback(db):
+    _dating_row("rem")
+
+    text_ai, ok = romance.create_date(
+        "rem", "42", "Pietro",
+        ai_generator=lambda *a, **kw: "Rem segurou sua mão sob as lanternas da vila.",
+        return_status=True,
+    )
+    assert ok is True
+    assert "lanternas da vila" in text_ai
+
+    # Se a IA falhar, cai no fallback variado sem quebrar
+    def broken_ai(*a, **kw):
+        raise RuntimeError("offline")
+
+    text_fb, ok_fb = romance.trigger_surprise(
+        "rem", "42", user_name="Pietro", ai_generator=broken_ai, return_status=True
+    )
+    assert ok_fb is True
+    assert "Rem" in text_fb
+
+
+def test_spontaneous_initiatives_fire_when_due(db):
+    now = datetime(2026, 12, 19, 20, 0, tzinfo=timezone.utc)
+    past = (now - timedelta(hours=2)).isoformat()
+    row = _dating_row("ram")
+    row["habits"] = {"next_initiative_at": past}
+    romance.save_row(row)
+
+    initiatives = romance.spontaneous_initiatives("ram", now=now)
+    assert len(initiatives) == 1
+    assert initiatives[0]["kind"] in {"surprise", "date_invite", "gift"}
+    assert initiatives[0]["text"]
+    # Na sequência imediata, respeita o cooldown e não dispara de novo
+    assert romance.spontaneous_initiatives("ram", now=now) == []
