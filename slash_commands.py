@@ -1082,8 +1082,9 @@ def _build_character_commands(character: str, ctx: dict) -> list:
                     return
             text = await asyncio.to_thread(romance.album_text, character, uid)
         except Exception as error:
-            print(f"[SLASH] album {character}: {type(error).__name__}")
+            print(f"[SLASH] album {character}: {type(error).__name__}: {str(error)[:200]}")
             text = "Não consegui abrir o álbum agora."
+        print(f"[SLASH] album {character}: enviando fallback texto (sem cards).")
         await interaction.followup.send(text[:3900], ephemeral=True)
 
     async def apelido(interaction: discord.Interaction, apelido: str | None = None):
@@ -1118,8 +1119,9 @@ def _build_character_commands(character: str, ctx: dict) -> list:
                 return_status=True,
             )
         except Exception as error:
-            print(f"[SLASH] surpresa {character}: {type(error).__name__}")
+            print(f"[SLASH] surpresa {character}: {type(error).__name__}: {str(error)[:200]}")
             text = "Não consegui preparar uma surpresa agora."
+        print(f"[SLASH] surpresa {character}: ok={ok}, user={interaction.user.id}")
         if ok:
             embed, file = romance_media.build_romance_embed(
                 character, "surpresa", text, footer=f"Para {_display(interaction.user)}"
@@ -1127,8 +1129,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             kwargs = {"embed": embed, "ephemeral": False}
             if file is not None:
                 kwargs["file"] = file
+            print(f"[SLASH] surpresa {character}: enviando embed (com_arquivo={file is not None}).")
             await interaction.followup.send(**kwargs)
             return
+        print(f"[SLASH] surpresa {character}: enviando apenas texto (ok=False).")
         await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def reconciliar(interaction: discord.Interaction):
@@ -1190,8 +1194,9 @@ def _build_character_commands(character: str, ctx: dict) -> list:
                 return_status=True,
             )
         except Exception as error:
-            print(f"[SLASH] encontro {character}: {type(error).__name__}")
+            print(f"[SLASH] encontro {character}: {type(error).__name__}: {str(error)[:200]}")
             text = "Não consegui organizar o encontro agora."
+        print(f"[SLASH] encontro {character}: ok={ok}, user={interaction.user.id}")
         if ok:
             embed, file = romance_media.build_romance_embed(
                 character, "encontro", text, footer=f"Com {_display(interaction.user)}"
@@ -1199,8 +1204,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             kwargs = {"embed": embed, "ephemeral": False}
             if file is not None:
                 kwargs["file"] = file
+            print(f"[SLASH] encontro {character}: enviando embed (com_arquivo={file is not None}).")
             await interaction.followup.send(**kwargs)
             return
+        print(f"[SLASH] encontro {character}: enviando apenas texto (ok=False).")
         await interaction.followup.send(text[:1900], ephemeral=False)
 
     if str(character).casefold() in {"rem", "ram"}:

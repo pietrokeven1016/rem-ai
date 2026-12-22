@@ -24,9 +24,17 @@ def image_path_for(character: str, kind: str) -> Path | None:
     char = str(character or "").strip().casefold()
     action = str(kind or "").strip().casefold()
     if char not in {"rem", "ram"} or action not in {"encontro", "surpresa"}:
+        print(f"[MEDIA] Combinação inválida: character={char!r}, kind={action!r}")
         return None
     path = ASSETS_DIR / f"{action}_{char}.png"
-    return path if path.is_file() else None
+    if path.is_file():
+        print(f"[MEDIA] Imagem encontrada: {path} ({path.stat().st_size} bytes)")
+        return path
+    print(f"[MEDIA] Imagem NÃO encontrada: {path} (ASSETS_DIR existe={ASSETS_DIR.is_dir()})")
+    if ASSETS_DIR.is_dir():
+        found = sorted(p.name for p in ASSETS_DIR.iterdir())
+        print(f"[MEDIA] Arquivos em {ASSETS_DIR}: {found}")
+    return None
 
 
 def build_romance_embed(
@@ -51,10 +59,12 @@ def build_romance_embed(
 
     img_path = image_path_for(char, action)
     if img_path is None:
+        print(f"[MEDIA] Embed {char}/{action} montado SEM imagem.")
         return embed, None
 
     attachment_name = img_path.name
     embed.set_image(url=f"attachment://{attachment_name}")
+    print(f"[MEDIA] Embed {char}/{action} montado COM imagem: {attachment_name}")
     return embed, discord.File(str(img_path), filename=attachment_name)
 
 

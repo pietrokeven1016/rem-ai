@@ -34,7 +34,14 @@ def welcome_image_path(character: str) -> Path | None:
     if key not in {"rem", "ram"}:
         return None
     path = WELCOME_DIR / f"boas_vindas_{key}.png"
-    return path if path.is_file() else None
+    if path.is_file():
+        print(f"[BOAS-VINDAS] Imagem encontrada: {path} ({path.stat().st_size} bytes)")
+        return path
+    print(f"[BOAS-VINDAS] Imagem NÃO encontrada: {path} (WELCOME_DIR existe={WELCOME_DIR.is_dir()})")
+    if WELCOME_DIR.is_dir():
+        found = sorted(p.name for p in WELCOME_DIR.iterdir())
+        print(f"[BOAS-VINDAS] Arquivos em {WELCOME_DIR}: {found}")
+    return None
 
 
 def pick_welcome_pair(member_mention: str) -> tuple[str, str]:
@@ -108,7 +115,7 @@ async def send_joint_welcome(rem_bot, ram_bot, member, channel_name: str | None 
         await rem_channel.send(**kwargs)
         sent_any = True
     except (discord.Forbidden, discord.HTTPException) as error:
-        print("[BOAS-VINDAS] Falha ao enviar boas-vindas da Rem:", type(error).__name__)
+        print(f"[BOAS-VINDAS] Falha ao enviar boas-vindas da Rem: {type(error).__name__}: {str(error)[:200]}")
 
     target_ram_channel = ram_channel or rem_channel
     try:
@@ -121,6 +128,6 @@ async def send_joint_welcome(rem_bot, ram_bot, member, channel_name: str | None 
         await target_ram_channel.send(**kwargs)
         sent_any = True
     except (discord.Forbidden, discord.HTTPException) as error:
-        print("[BOAS-VINDAS] Falha ao enviar boas-vindas da Ram:", type(error).__name__)
+        print(f"[BOAS-VINDAS] Falha ao enviar boas-vindas da Ram: {type(error).__name__}: {str(error)[:200]}")
 
     return sent_any
