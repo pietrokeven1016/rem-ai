@@ -1608,6 +1608,51 @@ def register_admin_commands(tree: discord.app_commands.CommandTree, ctx: dict) -
                 lines.append(f"**{key}:** indisponível")
         await interaction.followup.send("\n".join(lines), ephemeral=True)
 
+    @tree.command(name="admin_testar_imagem",
+                  description="[Dono] Testa a geração de imagem por IA com um contexto")
+    @owner_only()
+    @discord.app_commands.describe(
+        personagem="Qual personagem gerar",
+        contexto="Ex: Rem gostou do colar de flores que você deu de presente",
+    )
+    @discord.app_commands.choices(personagem=[
+        discord.app_commands.Choice(name="Rem", value="rem"),
+        discord.app_commands.Choice(name="Ram", value="ram"),
+    ])
+    async def admin_testar_imagem(
+        interaction: discord.Interaction,
+        personagem: discord.app_commands.Choice[str],
+        contexto: str,
+    ):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            import ai_images
+            img_bytes, status = await asyncio.to_thread(
+                ai_images.generate_scene_image,
+                personagem.value,
+                contexto,
+                bypass_limits=True,
+            )
+            if not img_bytes or status != "ok":
+                await interaction.followup.send(
+                    f"Não foi possível gerar a imagem agora (`{status}`). "
+                    "Confira os logs `[IMAGEM-IA]` no FadeHost.",
+                    ephemeral=True,
+                )
+                return
+            embed, file = ai_images.build_scene_embed(
+                personagem.value,
+                img_bytes,
+                caption=f"Contexto testado: _{contexto[:300]}_",
+            )
+            await interaction.followup.send(embed=embed, file=file, ephemeral=True)
+        except Exception as error:
+            print(f"[IMAGEM-IA] Erro no /admin_testar_imagem: {type(error).__name__}: {str(error)[:200]}")
+            await interaction.followup.send(
+                "Erro ao testar geração de imagem. Confira os logs `[IMAGEM-IA]` no FadeHost.",
+                ephemeral=True,
+            )
+
 
 # ---------------------------------------------------------------------------
 # Provações da Echidna e títulos

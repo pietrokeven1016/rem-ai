@@ -183,6 +183,11 @@ async def handle_ram_message(message, ctx):
             print(f"[TEMPO] Ram: tempo até resposta enviada={time.monotonic() - request_started:.2f}s.")
             stage = "pós-resposta: sticker e persistência do histórico"
             await ctx["send_character_sticker"](message, "ram", use_sticker)
+            try:
+                import ai_images
+                await ai_images.maybe_send_scene_image(message, "ram", message.content, answer)
+            except Exception as img_error:
+                print(f"[IMAGEM-IA] Ram (silencioso): {type(img_error).__name__}")
             await asyncio.to_thread(ctx["memory_ram"].save_message, user_id, "assistant", answer,
                                     channel_id)
             capture_world = ctx.get("capture_world_continuity")
