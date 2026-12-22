@@ -258,6 +258,7 @@ def test_admin_commands_are_registered():
     assert names == {
         "admin_relacoes", "admin_ajustar_relacao", "admin_painel",
         "admin_esquecer_membro", "admin_status", "admin_romance",
+        "admin_testar_imagem",
     }
 
 
@@ -294,7 +295,7 @@ def test_rem_tree_holds_character_and_admin_commands():
     slash.register_character_commands(tree, "rem", ctx)
     slash.register_admin_commands(tree, ctx)
     names = {command.name for command in tree.get_commands()}
-    assert len(names) == 33  # 27 de personagem + 6 de administração
+    assert len(names) == 34  # 27 de personagem + 7 de administração
     assert "admin_relacoes" in names
     assert "perfil" in names
     assert "ranking_afinidade" in names
