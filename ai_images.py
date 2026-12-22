@@ -263,10 +263,10 @@ def generate_scene_image(
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
     }
-    body = {
-        "prompt": prompt,
-        "num_steps": 4,
-    }
+    if "flux" in CLOUDFLARE_IMAGE_MODEL.casefold():
+        body = {"prompt": prompt, "steps": 4}
+    else:
+        body = {"prompt": prompt, "num_steps": 4}
 
     poster = http_post or httpx.post
     started = time.monotonic()
