@@ -9,7 +9,7 @@ from pathlib import Path
 import discord
 
 WELCOME_DIR = Path(__file__).resolve().parent / "assets" / "welcome"
-WELCOME_CHANNEL_NAME = os.getenv("WELCOME_CHANNEL_NAME", "chat-geral").strip() or "chat-geral"
+WELCOME_CHANNEL_NAME = os.getenv("WELCOME_CHANNEL_NAME", "boas-vindas").strip() or "boas-vindas"
 
 _COLORS = {
     "rem": 0x4A90E2,
@@ -75,7 +75,7 @@ def build_welcome_embed(
 
 
 def find_welcome_channel(guild, channel_name: str | None = None):
-    """Encontra o canal de boas-vindas (padrão: #chat-geral)."""
+    """Encontra o canal de boas-vindas (padrão: #boas-vindas)."""
     target = str(channel_name or WELCOME_CHANNEL_NAME).strip().casefold().lstrip("#")
     if guild is None:
         return None
@@ -86,7 +86,7 @@ def find_welcome_channel(guild, channel_name: str | None = None):
 
 
 async def send_joint_welcome(rem_bot, ram_bot, member, channel_name: str | None = None) -> bool:
-    """Envia a apresentação conjunta de Rem e Ram no #chat-geral marcando @membro."""
+    """Envia a apresentação conjunta de Rem e Ram no #boas-vindas marcando @membro."""
     if getattr(member, "bot", False):
         return False
     guild = getattr(member, "guild", None)
