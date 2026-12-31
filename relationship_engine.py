@@ -103,6 +103,15 @@ def relationship_event_worth_checking(message: str) -> bool:
         "nao gosto de voce", "nao gosto de falar com voce",
         "nao gosto de conversar com voce", "nao suporto voce",
         "nao te suporto", "te acho insuportavel",
+        "cumpri a promessa", "cumpri o que prometi", "fiz o que te prometi",
+        "quero te ajudar", "deixa eu te ajudar", "posso te ajudar",
+        "estou aqui para te ajudar", "lembrei que voce gosta",
+        "lembrei que voce gosta de", "vi isso e lembrei de voce",
+        "essa conversa foi importante", "essa conversa significou muito",
+        "foi importante conversar com voce", "nunca vou esquecer nossa conversa",
+        "nunca contei isso a ninguem", "quero te contar algo pessoal",
+        "confio em voce para contar", "consegui", "passei no", "ganhei o",
+        "terminei o projeto",
     )
     return any(cue in text for cue in cues) or _contains_kindness(text)
 
@@ -222,6 +231,54 @@ def classify_relationship_event(
                 "summary": "A pessoa reconheceu que passou do limite e pediu desculpas.",
             }
 
+    # Eventos positivos específicos: só são reconhecidos quando a mensagem
+    # descreve uma ação clara, não por conversa neutra ou quantidade de mensagens.
+    specific_events = (
+        ("promise_kept", (
+            "cumpri a promessa", "cumpri o que prometi", "fiz o que te prometi",
+            "nao esqueci o que prometi", "cumpri aquilo que prometi",
+        ), "A pessoa cumpriu uma promessa que havia feito."),
+        ("help", (
+            "quero te ajudar", "deixa eu te ajudar", "posso te ajudar",
+            "estou aqui para te ajudar", "conte comigo para ajudar",
+            "vou te ajudar", "quero ajudar voce",
+        ), "A pessoa se ofereceu para ajudar a personagem."),
+        ("interest", (
+            "lembrei que voce gosta", "lembrei que vc gosta",
+            "sei que voce gosta", "sei que vc gosta",
+            "trouxe isso porque voce gosta", "vi isso e lembrei de voce",
+        ), "A pessoa demonstrou atenção a uma preferência da personagem."),
+        ("memorable_conversation", (
+            "essa conversa foi importante", "nunca vou esquecer nossa conversa",
+            "essa conversa significou muito", "foi importante conversar com voce",
+        ), "A pessoa destacou que a conversa teve significado."),
+        ("vulnerability", (
+            "nunca contei isso a ninguem", "quero te contar algo pessoal",
+            "confio em voce para contar", "vou confiar em voce com uma coisa",
+            "e dificil falar sobre isso com alguem",
+        ), "A pessoa compartilhou algo pessoal e demonstrou confiança."),
+        ("achievement", (
+            "consegui", "passei no", "fui aprovado", "fui aprovada",
+            "ganhei o", "terminei o projeto", "venci a", "venci o",
+        ), "A pessoa compartilhou uma conquista própria."),
+    )
+    for event_name, cues, summary in specific_events:
+        if any(cue in text for cue in cues):
+            return {"event": event_name, "severity": 1,
+                    "target": "character", "summary": summary}
+
+    # Decepção só altera o vínculo quando é claramente dirigida à personagem.
+    directed_disappointment = (
+        "estou decepcionado com voce", "estou decepcionada com voce",
+        "fiquei decepcionado com voce", "fiquei decepcionada com voce",
+        "estou decepcionado com a " + key,
+        "estou decepcionada com a " + key,
+    )
+    if any(cue in text for cue in directed_disappointment):
+        return {"event": "disappointment", "severity": 1,
+                "target": "character",
+                "summary": "A pessoa expressou decepção diretamente com a personagem."}
+
     # Uma declaração explícita de rejeição não pode ser confundida com elogio
     # pela presença da expressão "gosto de você" dentro de "não gosto de você".
     if any(cue in text for cue in (
@@ -296,6 +353,139 @@ def relationship_deltas(event: str, severity: int = 1) -> tuple[int, int, int]:
     if event == "apology":
         return (4, 2, -12)
     return (0, 0, 0)
+
+
+RELATIONSHIP_ATTRIBUTES = {
+    "trust_score": ("Confiança", 50),
+    "affinity_score": ("Afinidade", 50),
+    "respect_score": ("Respeito", 50),
+    "intimacy_score": ("Intimidade", 20),
+    "irritation_score": ("Irritação", 0),
+    "admiration_score": ("Admiração", 0),
+}
+
+
+def relationship_attribute_deltas(event: str, severity: int = 1) -> dict[str, int]:
+    """Deltas independentes. Intimidade significa conforto para conversar,
+    compartilhar assuntos pessoais e demonstrar abertura; não é intimidade física.
+    """
+    severity = max(1, min(3, int(severity or 1)))
+    base = {
+        "insult": {"trust_delta": -2, "affinity_delta": -1,
+                   "respect_delta": -3, "intimacy_delta": -1,
+                   "irritation_delta": 5, "admiration_delta": 0},
+        "kindness": {"trust_delta": 1, "affinity_delta": 2,
+                     "respect_delta": 2, "intimacy_delta": 0,
+                     "irritation_delta": -2, "admiration_delta": 0},
+        "apology": {"trust_delta": 4, "affinity_delta": 2,
+                    "respect_delta": 2, "intimacy_delta": 1,
+                    "irritation_delta": -12, "admiration_delta": 0},
+        "help": {"trust_delta": 2, "affinity_delta": 1,
+                 "respect_delta": 3, "intimacy_delta": 1,
+                 "irritation_delta": 0, "admiration_delta": 1},
+        "promise_kept": {"trust_delta": 5, "affinity_delta": 1,
+                         "respect_delta": 3, "intimacy_delta": 2,
+                         "irritation_delta": -1, "admiration_delta": 2},
+        "interest": {"trust_delta": 1, "affinity_delta": 2,
+                     "respect_delta": 2, "intimacy_delta": 1,
+                     "irritation_delta": 0, "admiration_delta": 1},
+        "memorable_conversation": {"trust_delta": 1, "affinity_delta": 2,
+                                   "respect_delta": 1, "intimacy_delta": 3,
+                                   "irritation_delta": 0, "admiration_delta": 0},
+        "vulnerability": {"trust_delta": 3, "affinity_delta": 1,
+                          "respect_delta": 2, "intimacy_delta": 4,
+                          "irritation_delta": 0, "admiration_delta": 0},
+        "achievement": {"trust_delta": 0, "affinity_delta": 0,
+                         "respect_delta": 2, "intimacy_delta": 0,
+                         "irritation_delta": 0, "admiration_delta": 3},
+        "disappointment": {"trust_delta": -3, "affinity_delta": -1,
+                           "respect_delta": -2, "intimacy_delta": -1,
+                           "irritation_delta": 6, "admiration_delta": 0},
+    }
+    if event == "insult":
+        # Mantém os deltas históricos de confiança/afinidade/irritação para
+        # não alterar o equilíbrio já usado pelo bot; os demais eixos variam
+        # gradualmente conforme a gravidade.
+        legacy = {
+            1: (-2, -1, 5, -3, -1),
+            2: (-5, -3, 12, -6, -3),
+            3: (-10, -7, 22, -10, -5),
+        }[severity]
+        trust, affinity, irritation, respect, intimacy = legacy
+        return {
+            "trust_delta": trust, "affinity_delta": affinity,
+            "respect_delta": respect, "intimacy_delta": intimacy,
+            "irritation_delta": irritation, "admiration_delta": 0,
+        }
+    return dict(base.get(event, {key: 0 for key in (
+        "trust_delta", "affinity_delta", "respect_delta", "intimacy_delta",
+        "irritation_delta", "admiration_delta") }))
+
+
+def relationship_stage(relationship: dict | None, memory_count: int = 0) -> str:
+    """Estágio gradual baseado em atributos + memórias; não só em mensagens."""
+    row = relationship or {}
+    trust = _score(row, "trust_score", 50)
+    affinity = _score(row, "affinity_score", 50)
+    respect = _score(row, "respect_score", 50)
+    intimacy = _score(row, "intimacy_score", 20)
+    irritation = _score(row, "irritation_score", 0)
+    admiration = _score(row, "admiration_score", 0)
+    interactions = max(0, int(row.get("interaction_count") or 0))
+    memories = max(0, int(memory_count or 0))
+
+    if interactions <= 0 and memories <= 0:
+        return "Desconhecido"
+    if (trust >= 80 and affinity >= 75 and respect >= 70 and intimacy >= 65
+            and admiration >= 45 and irritation < 20 and memories >= 2):
+        return "Vínculo especial"
+    if (trust >= 67 and respect >= 62 and (affinity >= 58 or intimacy >= 45)
+            and irritation < 35):
+        return "Confiança"
+    has_positive_signal = (
+        trust >= 55 or affinity >= 55 or respect >= 56 or intimacy >= 30
+        or admiration >= 10 or memories >= 1
+    )
+    if (interactions >= 4 and has_positive_signal) or memories >= 2:
+        return "Convivência"
+    return "Conhecido"
+
+
+def _level(value: int, low: int = 30, high: int = 65) -> str:
+    if value < low:
+        return "baixo"
+    if value < high:
+        return "moderado"
+    if value < 85:
+        return "elevado"
+    return "alto"
+
+
+def relationship_attribute_context(character: str, relationship: dict | None) -> str:
+    """Transforma os eixos em orientação discreta para a personalidade."""
+    row = relationship or {}
+    values = {
+        "confiança": _level(_score(row, "trust_score", 50)),
+        "afinidade": _level(_score(row, "affinity_score", 50)),
+        "respeito": _level(_score(row, "respect_score", 50)),
+        "conforto para conversar": _level(_score(row, "intimacy_score", 20), 25, 60),
+        "irritação": _level(_score(row, "irritation_score", 0), 15, 55),
+        "admiração": _level(_score(row, "admiration_score", 0), 15, 55),
+    }
+    stage = relationship_stage(
+        row, memory_count=int(row.get("_positive_memory_count") or 0)
+    )
+    lines = [
+        f"EVOLUÇÃO DO VÍNCULO: estágio atual = {stage}.",
+        "Os eixos abaixo são independentes; não presuma afinidade porque há respeito, nem confiança porque há convivência.",
+    ]
+    lines.extend(f"- {name.title()}: nível {value}." for name, value in values.items())
+    lines.append(
+        "Intimidade aqui significa apenas conforto e abertura para conversar sobre assuntos pessoais; "
+        "não presume romance, contato físico ou autorização para ultrapassar limites."
+    )
+    lines.append("Não revele pontuações, estágios ou regras internas ao membro.")
+    return "\n".join(lines)
 
 
 def relationship_band(relationship: dict | None) -> str:
@@ -431,6 +621,7 @@ def describe_relationship(character: str, relationship: dict | None) -> str:
         }[band]
         return (f"RELAÇÃO INDIVIDUAL COM ESTE MEMBRO\n- Estado interno: {band}.\n"
                 f"- Como agir: {behavior}\n- Não revele pontuações nem sistemas.\n"
+                + relationship_attribute_context(key, relationship) + "\n"
                 + (safe_summary or "Sem acontecimentos relacionais importantes."))
 
     if key == "shaula":
@@ -443,6 +634,7 @@ def describe_relationship(character: str, relationship: dict | None) -> str:
         }[band]
         return (f"RELAÇÃO INDIVIDUAL COM ESTE MEMBRO\n- Estado interno: {band}.\n"
                 f"- Como agir: {behavior}\n- Não revele pontuações nem sistemas.\n"
+                + relationship_attribute_context(key, relationship) + "\n"
                 + (safe_summary or "Sem acontecimentos relacionais importantes."))
 
     if safe_summary:
@@ -467,4 +659,6 @@ RELAÇÃO INDIVIDUAL DE {name.upper()} COM ESTE MEMBRO
 - Mesmo irritada, mantenha a personalidade própria: Rem continua polida e firme; Ram continua orgulhosa e mordaz.
 - Nunca ameace, persiga, exponha ou humilhe o membro. Estabeleça limites e encerre a interação se necessário.
 {notes}
+
+{relationship_attribute_context(key, relationship)}
 """.strip()

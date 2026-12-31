@@ -186,3 +186,8 @@ tabelas. Confira o conteúdo e, se quiser, apague com
 ## Romance e memória do casal
 
 Para bancos já existentes, execute `migracao_v16.sql` e depois `migracao_v17.sql`. A v17 preserva as linhas atuais de `romance_state` e cria `romance_memories`, separada das memórias gerais. A limpeza individual de memória também apaga os dados românticos da personagem correspondente.
+
+
+## Migração v20 — relacionamento avançado
+
+Execute `migracao_v20_relacionamento_avancado.sql` no SQL Editor para adicionar os eixos respeito, intimidade e admiração às quatro personagens e permitir os novos tipos de memórias emocionais. A migração é aditiva; não apaga os dados existentes.

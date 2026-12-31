@@ -5,6 +5,9 @@ from relationship_engine import (
     describe_relationship,
     relationship_deltas,
     relationship_event_worth_checking,
+    relationship_attribute_deltas,
+    relationship_attribute_context,
+    relationship_stage,
 )
 
 
@@ -230,3 +233,44 @@ class RelationshipEngineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdvancedRelationshipTests(unittest.TestCase):
+    def test_relationship_stages_are_not_based_only_on_message_count(self):
+        self.assertEqual(relationship_stage({"interaction_count": 0}), "Desconhecido")
+        self.assertEqual(relationship_stage({"interaction_count": 1}), "Conhecido")
+        # Interações sem qualquer sinal significativo não criam proximidade automática.
+        self.assertEqual(relationship_stage({"interaction_count": 40}), "Conhecido")
+        self.assertEqual(relationship_stage({"interaction_count": 5, "trust_score": 56}), "Convivência")
+
+    def test_special_bond_requires_attributes_and_memories(self):
+        strong = {
+            "interaction_count": 50, "trust_score": 85, "affinity_score": 82,
+            "respect_score": 78, "intimacy_score": 70, "admiration_score": 55,
+            "irritation_score": 0,
+        }
+        self.assertEqual(relationship_stage(strong, memory_count=0), "Confiança")
+        self.assertEqual(relationship_stage(strong, memory_count=2), "Vínculo especial")
+
+    def test_axes_evolve_independently(self):
+        achievement = relationship_attribute_deltas("achievement")
+        self.assertEqual(achievement["admiration_delta"], 3)
+        self.assertEqual(achievement["affinity_delta"], 0)
+        kept = relationship_attribute_deltas("promise_kept")
+        self.assertGreater(kept["trust_delta"], kept["affinity_delta"])
+        self.assertIn("intimidade", relationship_attribute_context("echidna", {
+            "trust_score": 80, "affinity_score": 20, "respect_score": 90,
+            "intimacy_score": 15, "irritation_score": 0, "admiration_score": 70,
+        }).casefold())
+
+    def test_specific_events_are_recognized_without_generic_affinity_gain(self):
+        cases = [
+            ("rem", "Rem, cumpri a promessa que te fiz.", "promise_kept"),
+            ("ram", "Ram, quero te ajudar.", "help"),
+            ("echidna", "Echidna, vi isso e lembrei de você.", "interest"),
+            ("shaula", "Shaula, essa conversa significou muito.", "memorable_conversation"),
+        ]
+        for character, message, expected in cases:
+            with self.subTest(character=character):
+                self.assertEqual(classify_relationship_event(character, message)["event"], expected)
+

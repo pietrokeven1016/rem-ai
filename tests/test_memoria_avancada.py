@@ -296,3 +296,51 @@ def test_backup_report_formats_rows():
     })
     assert "user_memory: 3 linha(s)" in text
     assert "ERRO: timeout" in text
+
+
+# ---------------------------------------------------------------------------
+# Eixos independentes do relacionamento
+# ---------------------------------------------------------------------------
+
+def test_update_relationship_persists_all_six_independent_axes():
+    class RelationshipTable(FakeTable):
+        def __init__(self, name, rows=None):
+            super().__init__(name, rows)
+            self.upserted = None
+
+        def upsert(self, values):
+            self.upserted = dict(values)
+            return self
+
+        def execute(self):
+            if self.upserted is not None:
+                existing = next((row for row in self.rows
+                                 if str(row.get("user_id")) == str(self.upserted.get("user_id"))), None)
+                if existing is None:
+                    self.rows.append(dict(self.upserted))
+                else:
+                    existing.update(self.upserted)
+                class Result:
+                    data = [dict(self.upserted)]
+                return Result()
+            return super().execute()
+
+    table = RelationshipTable("user_relationships", [{
+        "user_id": "1", "trust_score": 50, "affinity_score": 50,
+        "respect_score": 50, "intimacy_score": 20, "irritation_score": 0,
+        "admiration_score": 0, "interaction_count": 2,
+        "relationship_summary": "", "updated_at": "2026-12-30T00:00:00+00:00",
+        "ping_opt_out": False,
+    }])
+    store = _store({"user_relationships": table})
+    updated = store.update_relationship(
+        "1", trust_delta=5, affinity_delta=1, respect_delta=3,
+        intimacy_delta=2, irritation_delta=-1, admiration_delta=4,
+    )
+    assert updated["trust_score"] == 55
+    assert updated["affinity_score"] == 51
+    assert updated["respect_score"] == 53
+    assert updated["intimacy_score"] == 22
+    assert updated["irritation_score"] == 0
+    assert updated["admiration_score"] == 4
+

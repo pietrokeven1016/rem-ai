@@ -152,7 +152,8 @@ class CharacterMemory:
         """Quem mais conversou com esta personagem."""
         result = (
             self.client.table(self.relationships_table)
-            .select("user_id, display_name, interaction_count, trust_score, affinity_score, irritation_score")
+            .select("user_id, display_name, interaction_count, trust_score, affinity_score, "
+                    "respect_score, intimacy_score, irritation_score, admiration_score")
             .order("interaction_count", desc=True)
             .limit(int(limit))
             .execute()
@@ -163,7 +164,8 @@ class CharacterMemory:
         """Quem tem maior afinidade com esta personagem."""
         result = (
             self.client.table(self.relationships_table)
-            .select("user_id, display_name, interaction_count, trust_score, affinity_score, irritation_score")
+            .select("user_id, display_name, interaction_count, trust_score, affinity_score, "
+                    "respect_score, intimacy_score, irritation_score, admiration_score")
             .order("affinity_score", desc=True)
             .order("trust_score", desc=True)
             .order("interaction_count", desc=True)
@@ -279,7 +281,8 @@ class CharacterMemory:
         result = (
             self.client.table(self.relationships_table)
             .select(
-                "trust_score, affinity_score, irritation_score, relationship_summary, "
+                "trust_score, affinity_score, respect_score, intimacy_score, "
+                "irritation_score, admiration_score, relationship_summary, "
                 "updated_at, display_name, interaction_count, "
                 "birthday_month, birthday_day, last_interaction_at, "
                 f"{self.ping_opt_out_column}"
@@ -289,7 +292,9 @@ class CharacterMemory:
             row = result.data[0]
             defaults = {
                 "trust_score": 50, "affinity_score": 50,
-                "irritation_score": 0, "relationship_summary": "",
+                "respect_score": 50, "intimacy_score": 20,
+                "irritation_score": 0, "admiration_score": 0,
+                "relationship_summary": "",
                 "interaction_count": 0,
             }
             for field, default in defaults.items():
@@ -313,7 +318,9 @@ class CharacterMemory:
 
         neutral = {
             "user_id": user_id, "trust_score": 50, "affinity_score": 50,
-            "irritation_score": 0, "relationship_summary": "",
+            "respect_score": 50, "intimacy_score": 20,
+            "irritation_score": 0, "admiration_score": 0,
+            "relationship_summary": "",
             "updated_at": self.now_iso(),
         }
         self.client.table(self.relationships_table).insert(neutral).execute()
@@ -321,10 +328,15 @@ class CharacterMemory:
 
     def update_relationship(
         self, user_id, trust_delta=0, affinity_delta=0,
-        irritation_delta=0, summary=None,
+        irritation_delta=0, summary=None, respect_delta=0,
+        intimacy_delta=0, admiration_delta=0,
     ):
         current = self.get_relationship(user_id)
-        defaults = {"trust_score": 50, "affinity_score": 50, "irritation_score": 0}
+        defaults = {
+            "trust_score": 50, "affinity_score": 50,
+            "respect_score": 50, "intimacy_score": 20,
+            "irritation_score": 0, "admiration_score": 0,
+        }
 
         def bounded(field, delta):
             return max(0, min(100, int(current.get(field) if current.get(field) is not None else defaults[field]) + int(delta)))
@@ -333,7 +345,10 @@ class CharacterMemory:
             "user_id": str(user_id),
             "trust_score": bounded("trust_score", trust_delta),
             "affinity_score": bounded("affinity_score", affinity_delta),
+            "respect_score": bounded("respect_score", respect_delta),
+            "intimacy_score": bounded("intimacy_score", intimacy_delta),
             "irritation_score": bounded("irritation_score", irritation_delta),
+            "admiration_score": bounded("admiration_score", admiration_delta),
             "relationship_summary": str(summary)[:700] if summary is not None else (current.get("relationship_summary") or ""),
             "updated_at": self.now_iso(),
         }
@@ -487,6 +502,25 @@ class CharacterMemory:
         summary = str(summary or "").strip()[:500]
         if not summary:
             return None
+        # A mensagem pode ser reprocessada por retries do Discord. Não duplique
+        # a mesma lembrança emocional para o mesmo personagem/membro no mesmo dia.
+        try:
+            recent = (
+                self.client.table("emotional_memories")
+                .select("summary")
+                .eq("character", character)
+                .eq("user_id", str(user_id))
+                .eq("kind", str(kind or "afeto")[:30])
+                .order("created_at", desc=True)
+                .limit(12).execute()
+            ).data or []
+            if any(str(item.get("summary") or "").casefold() == summary.casefold()
+                   for item in recent):
+                return None
+        except Exception:
+            # A gravação principal continua sendo tentada mesmo se a consulta
+            # de deduplicação falhar por indisponibilidade temporária.
+            pass
         row = {
             "character": character,
             "user_id": str(user_id),

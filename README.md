@@ -6,7 +6,7 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 
 - `main.py` — composição e inicialização dos bots.
 - `bot_rem.py` / `bot_ram.py` / `bot_echidna.py` — handlers separados por conta.
-- `providers.py` — Gemini, Groq, Cloudflare e OpenRouter com fallback.
+- `providers.py` — Gemini, Groq, Cloudflare, OpenRouter e NVIDIA NIM com fallback.
 - `memory.py` / `memory_ram.py` / `memory_echidna.py` — fachadas das memórias individuais.
 - `memory_store.py` — implementação comum parametrizada.
 - `character_voice.py` — identidade e personalidade.
@@ -22,7 +22,7 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `lore_search.py` — busca na wiki de Re:Zero, filtrada pelo arco 6.
 - `echidna_quiz.py` — o banco de perguntas do `/questionar`, em três dificuldades.
 - `routing.py` — roteamento de chamadas à Ram e à Echidna.
-- `tests/` — 438 testes locais (pytest ou unittest).
+- `tests/` — suíte de testes automatizados (`pytest` e `unittest`).
 - `supabase/` — esquema e migrações do banco, versionados.
 
 ## Variáveis obrigatórias
@@ -31,7 +31,7 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `RAM_DISCORD_TOKEN`
 - `SUPABASE_URL`
 - `SUPABASE_SECRET_KEY`
-- Pelo menos um provedor: `GEMINI_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`, ou `OPENROUTER_API_KEY`.
+- Pelo menos um provedor: `GEMINI_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`, ou `OPENROUTER_API_KEY` ou `NVIDIA_API_KEY`.
 
 ## Variáveis opcionais
 
@@ -46,6 +46,8 @@ Projeto de fã com duas contas independentes de Discord (Rem e Ram), executadas 
 - `GROQ_MODEL` — padrão `openai/gpt-oss-20b`.
 - `CLOUDFLARE_MODEL` — padrão `@cf/meta/llama-3.1-8b-instruct-fast`.
 - `OPENROUTER_MODEL` — padrão `openrouter/free`.
+- `NVIDIA_MODEL` — padrão `nvidia/nemotron-3-nano-30b-a3b`.
+- `NVIDIA_MODEL` — padrão `nvidia/nemotron-3-nano-30b-a3b`.
 
 Nunca coloque valores secretos no GitHub.
 
@@ -63,7 +65,7 @@ Execute o arquivo indicado no **SQL Editor** do Supabase. Todos são idempotente
 
 ## Modelos e fallback
 
-Ordem: Gemini → Groq → Cloudflare Workers AI → OpenRouter. Não há limite diário interno de chamadas: o bot não bloqueia conversas por um contador próprio. Os provedores ainda podem impor cotas gratuitas, rate limits, limites de crédito e períodos de espera. Cooldowns locais: 15 min para rate limit/quota; 60 min para falha de autenticação; 3 min para outras falhas. Cooldowns reiniciam quando o processo é reiniciado.
+Ordem padrão: Gemini → Groq → Cloudflare Workers AI → OpenRouter → NVIDIA NIM; pode ser ajustada por `AI_ORDER_SIMPLE`, `AI_ORDER_NORMAL` e `AI_ORDER_COMPLEX`. Não há limite diário interno de chamadas: o bot não bloqueia conversas por um contador próprio. Os provedores ainda podem impor cotas gratuitas, rate limits, limites de crédito e períodos de espera. Cooldowns locais: 15 min para rate limit/quota; 60 min para falha de autenticação; 3 min para outras falhas. Cooldowns reiniciam quando o processo é reiniciado.
 
 ## Recursos principais
 
@@ -174,20 +176,23 @@ python -m pytest -q
 python -m unittest discover -s tests -v
 ```
 
-Estado atual: **91 testes aprovados** (4 warnings de depreciação do discord.py). Isso não substitui teste com Discord, Supabase e provedores reais.
+A suíte deve ser executada com as dependências de `requirements.txt` instaladas. Os testes automatizados não substituem a validação integrada com Discord, Supabase e provedores reais.
 
 Os testes rodam sem tokens e sem banco: os módulos de memória são simulados. O pacote `tzdata` é obrigatório no Windows e em contêineres mínimos, senão `ZoneInfo("America/Sao_Paulo")` falha.
 
 ## Documentação complementar
 
-- `DOCUMENTACAO_COMPLETA_V7.md` — visão técnica extensa de arquitetura, variáveis, modelos, memória, Supabase e funcionalidades.
+- `docs/DOCUMENTACAO_COMPLETA_V7.md` — visão técnica extensa de arquitetura, variáveis, modelos, memória, Supabase e funcionalidades.
 - `supabase/README.md` — esquema do banco, tabelas e como executar cada script.
-- `MIGRACAO_SUPABASE_V7.md` — como executar e entender a migração.
-- `CHANGELOG.md` — resumo das alterações.
+- `docs/MIGRACAO_SUPABASE_V7.md` — como executar e entender a migração.
+- `docs/CHANGELOG.md` — resumo das alterações.
 - `docs/` — auditorias, diagnósticos e notas de correção (histórico).
 - `docs/ANALISE_CODIGO_2026-12.md` — análise externa do código com os problemas encontrados.
 - `docs/ECHIDNA.md` — ficha da personagem Echidna.
 - `docs/ECHIDNA_VOZ.md` — pesquisa de voz: como a Echidna fala, age e pensa.
+- `docs/BASE_PERSONALIDADE_E_FONTES.md` — fontes e regras de personalidade.
+- `docs/RELACIONAMENTOS_E_COMPORTAMENTO.md` — funcionamento dos relacionamentos.
+- `docs/GDD_ADAPTADO.md` — documento de design do projeto.
 
 ## Linha do tempo
 
@@ -273,3 +278,8 @@ ordem padrão e também pode ser posicionada usando `AI_ORDER_SIMPLE`,
 `AI_ORDER_NORMAL` e `AI_ORDER_COMPLEX`. O `/limites_ia` mostra chamadas observadas
 e períodos de espera, mas o saldo/limites da conta devem ser conferidos no painel
 da NVIDIA.
+
+
+## Relacionamento avançado
+
+A evolução por atributos independentes, memórias emocionais, reações de retorno e o comando privado `/relacionamento` estão descritos em [`docs/RELACIONAMENTO_AVANCADO.md`](docs/RELACIONAMENTO_AVANCADO.md). Antes do deploy, execute `supabase/migracao_v20_relacionamento_avancado.sql` no SQL Editor do Supabase. Em uma instalação nova, rode primeiro o schema base e as migrações necessárias das personagens (v10/Echidna e v18/Shaula), depois a v20.

@@ -192,7 +192,7 @@ def test_sister_attention_context():
 
 def test_return_context_has_character_tone():
     rem = cc.build_return_context("rem", {"trust_score": 60, "affinity_score": 60}, 9)
-    assert "cansado dela" in rem
+    assert "bom vê-la de volta" in rem
     ram = cc.build_return_context("ram", {"trust_score": 60, "affinity_score": 60}, 9)
     assert "ironia" in ram
 
@@ -203,3 +203,37 @@ def test_build_conversation_context_includes_gifts():
         gifts=[{"item": "lenço", "created_at": "2026-12-01"}],
     )
     assert "lenço" in text
+
+
+# ---------------------------------------------------------------------------
+# Memórias específicas e reações diferentes ao retorno
+# ---------------------------------------------------------------------------
+
+def test_detects_relationship_memory_events():
+    assert cc.detect_emotional_signal("cumpri a promessa que te fiz")["kind"] == "promessa_cumprida"
+    assert cc.detect_emotional_signal("quero te ajudar")["kind"] == "ajuda"
+    assert cc.detect_emotional_signal("vi isso e lembrei de você")["kind"] == "interesse"
+    assert cc.detect_emotional_signal("essa conversa significou muito")["kind"] == "conversa_marcante"
+
+
+def test_return_reactions_are_character_specific_and_non_pressuring():
+    relationship = {"trust_score": 75, "affinity_score": 70, "respect_score": 70,
+                   "intimacy_score": 55, "irritation_score": 0}
+    texts = {
+        name: cc.build_return_context(name, relationship, 12)
+        for name in ("rem", "ram", "echidna", "shaula")
+    }
+    assert len(set(texts.values())) == 4
+    assert "preocupação discreta" in texts["rem"]
+    assert "provocação curta" in texts["ram"]
+    assert "curiosidade" in texts["echidna"]
+    assert "entusiasmo" in texts["shaula"]
+    for text in texts.values():
+        assert "sem cobrança" in text
+        assert "Não exija explicações" in text
+
+
+def test_vulnerability_memory_summary_does_not_repeat_sensitive_message():
+    signal = cc.detect_emotional_signal("Nunca contei isso a ninguém: [detalhe pessoal]")
+    assert signal["kind"] == "vulnerabilidade"
+    assert "[detalhe pessoal]" not in signal["summary"]

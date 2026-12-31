@@ -17,6 +17,18 @@ from datetime import datetime, timezone
 
 _SIGNALS = (
     # (tipo, intensidade, regex)
+    ("promessa_cumprida", 4, re.compile(
+        r"\b(?:cumpri a promessa|cumpri o que prometi|fiz o que te prometi|"
+        r"n[aã]o esqueci o que prometi|cumpri aquilo que prometi)\b", re.I)),
+    ("ajuda", 3, re.compile(
+        r"\b(?:quero te ajudar|deixa eu te ajudar|posso te ajudar|"
+        r"estou aqui para te ajudar|vou te ajudar|conte comigo para ajudar)\b", re.I)),
+    ("interesse", 3, re.compile(
+        r"\b(?:lembrei que voc[eê] gosta|sei que voc[eê] gosta|"
+        r"trouxe isso porque voc[eê] gosta|vi isso e lembrei de voc[eê])\b", re.I)),
+    ("conversa_marcante", 3, re.compile(
+        r"\b(?:essa conversa foi importante|nunca vou esquecer nossa conversa|"
+        r"essa conversa significou muito|foi importante conversar com voc[eê])\b", re.I)),
     ("desculpa", 3, re.compile(
         r"\b(?:me desculpa|me desculpe|desculpa de verdade|desculpa mesmo|"
         r"foi mal mesmo|errei com voc[eê]|reconhe[cç]o que errei|"
@@ -24,7 +36,9 @@ _SIGNALS = (
     ("vulnerabilidade", 3, re.compile(
         r"\b(?:n[aã]o consigo mais|estou muito mal|estou triste|me sinto sozinh[oa]|"
         r"perdi algu[eé]m|n[aã]o tenho ningu[eé]m|foi um dia horr[ií]vel|"
-        r"tenho medo de|n[aã]o durmo direito|estou cansad[oa] de tudo)\b", re.I)),
+        r"tenho medo de|n[aã]o durmo direito|estou cansad[oa] de tudo|"
+        r"nunca contei isso a ningu[eé]m|quero te contar algo pessoal|"
+        r"confio em voc[eê] para contar|vou confiar em voc[eê] com uma coisa)\b", re.I)),
     ("afeto", 3, re.compile(
         r"\b(?:voc[eê] [eé] importante para mim|gosto muito de voc[eê]|"
         r"obrigad[oa] por existir|voc[eê] me faz bem|te considero muito|"
@@ -74,7 +88,11 @@ def detect_emotional_signal(message: str) -> dict | None:
 
     for kind, intensity, pattern in _SIGNALS:
         if pattern.search(text):
-            return {"kind": kind, "intensity": intensity, "summary": _snippet(text)}
+            summary = (
+                "A pessoa compartilhou algo pessoal e demonstrou confiança."
+                if kind == "vulnerabilidade" else _snippet(text)
+            )
+            return {"kind": kind, "intensity": intensity, "summary": summary}
     return None
 
 
@@ -267,49 +285,48 @@ def relationship_band_of(relationship: dict | None) -> str:
 
 def build_return_context(character: str, relationship: dict | None,
                          days_away: float | None) -> str:
-    """Linha de contexto quando a pessoa ficou dias sem falar."""
+    """Contexto de retorno com reação própria, sem culpa ou pressão por presença."""
     if days_away is None or days_away < 7:
         return ""
-    name = _name(character)
+    key = str(character).casefold()
+    name = _name(key)
     days = int(days_away)
     label = f"{days} dias" if days < 60 else f"{days // 30} mês(es)"
-    band = ""
-    if relationship:
-        try:
-            band = relationship_band_of(relationship)
-        except Exception:
-            band = ""
+    row = relationship or {}
+    try:
+        trust = int(row.get("trust_score") or 50)
+        affinity = int(row.get("affinity_score") or 50)
+        respect = int(row.get("respect_score") or 50)
+        comfort = int(row.get("intimacy_score") or 20)
+        irritation = int(row.get("irritation_score") or 0)
+    except (TypeError, ValueError):
+        trust, affinity, respect, comfort, irritation = 50, 50, 50, 20, 0
+
     line = (
-        f"AUSÊNCIA: esta pessoa não falava com {name} há {label}. "
-        "Reconheça a volta de forma natural, sem cobrança e sem fingir que "
-        "foi ontem; não invente o que aconteceu nesse tempo."
+        f"RETORNO: esta pessoa ficou {label} sem conversar com {name}. "
+        "Reconheça o retorno de maneira natural, sem cobrança, culpa, chantagem emocional "
+        "ou suposições sobre o que aconteceu. Não exija explicações."
     )
-    if str(character).casefold() == "rem":
-        line += (
-            " Rem pode admitir com delicadeza que notou a ausência — por exemplo,"
-            " dizendo que chegou a pensar que a pessoa tinha se cansado dela."
-            " Sem cobrança, sem chantagem, no máximo uma frase."
-        )
-    elif str(character).casefold() == "echidna":
-        line += (
-            " Echidna pode registrar o intervalo com curiosidade e perguntar o que"
-            " mudou nesse tempo, sem implorar atenção."
-        )
-    elif str(character).casefold() == "shaula":
-        line += (
-            " Shaula sentiu muita falta e não esconde: pode reclamar alto que ficou"
-            " sozinha esperando e grudar na pessoa, sem ameaça nem chantagem."
-        )
-    else:
-        line += (
-            " Ram pode cobrar a ausência com ironia seca, como quem já tinha"
-            " desistido de esperar. Nunca soe carente de verdade: o orgulho"
-            " fica na frente do alívio."
-        )
-    if band in {"close", "friendly"}:
-        line += " A relação é boa, então pode demonstrar que sentiu falta."
-    elif band in {"strained", "hostile"}:
-        line += " A relação está desgastada: não trate a volta como reconciliação automática."
+    close = trust >= 58 and affinity >= 60 or (respect >= 70 and comfort >= 40)
+    if key == "rem":
+        if close and irritation < 45:
+            line += " Rem pode demonstrar preocupação discreta e dizer que é bom vê-la de volta, sem dramatizar a ausência."
+        else:
+            line += " Rem pode cumprimentar com delicadeza e perguntar como a pessoa está, sem presumir proximidade."
+    elif key == "ram":
+        if affinity >= 60 and irritation < 45:
+            line += " Ram pode usar ironia leve e fazer uma provocação curta sobre o sumiço, deixando claro pelo tom que é brincadeira e sem exigir justificativa."
+        else:
+            line += " Ram pode notar o intervalo com uma observação seca e irônica, mantendo a distância que a relação atual pede."
+    elif key == "echidna":
+        line += " Echidna pode demonstrar curiosidade sobre o que mudou nesse intervalo e fazer uma pergunta aberta, sem pressionar."
+    elif key == "shaula":
+        if affinity >= 55 or comfort >= 45:
+            line += " Shaula pode reagir com entusiasmo ao reencontro e dizer que é bom ter a pessoa de volta, sem cobrar atenção."
+        else:
+            line += " Shaula pode receber a pessoa com energia e curiosidade, mas sem fingir uma proximidade ainda não construída."
+    if irritation >= 45:
+        line += " Como existe irritação recente, não trate o retorno como reconciliação automática."
     return line
 
 
@@ -449,6 +466,10 @@ def build_emotional_context(character: str, memories) -> str:
         "orgulho": "conquista contada",
         "decepcao": "decepção",
         "brincadeira": "brincadeira",
+        "ajuda": "oferta de ajuda",
+        "promessa_cumprida": "promessa cumprida",
+        "interesse": "atenção a uma preferência",
+        "conversa_marcante": "conversa marcante",
     }
     lines = [f"MARCAS EMOCIONAIS COM ESTA PESSOA (o que {name} lembra com peso, não é pontuação):"]
     for row in rows[:5]:

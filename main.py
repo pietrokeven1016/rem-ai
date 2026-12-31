@@ -47,6 +47,7 @@ from relationship_engine import (
     classify_relationship_event,
     describe_relationship as describe_relationship_profile,
     relationship_deltas,
+    relationship_attribute_deltas,
     relationship_event_worth_checking,
 )
 from stickers import StickerManager
@@ -497,7 +498,7 @@ def _apply_relationship_event(
             print(f"[RELAÇÃO] {character}: provocação amistosa; relação preservada.")
         return relationship
 
-    trust_delta, affinity_delta, irritation_delta = relationship_deltas(
+    attribute_deltas = relationship_attribute_deltas(
         event, event_data.get("severity", 1)
     )
     old_summary = str((relationship or {}).get("relationship_summary") or "").strip()
@@ -516,16 +517,15 @@ def _apply_relationship_event(
 
     updated = memory_module.update_relationship(
         user_id,
-        trust_delta=trust_delta,
-        affinity_delta=affinity_delta,
-        irritation_delta=irritation_delta,
+        **attribute_deltas,
         summary=new_summary,
     )
     target = event_data.get("target") or "character"
     print(
         f"[RELAÇÃO] {character}: evento={event}; alvo={target}; "
         f"confiança={updated.get('trust_score')}; afinidade={updated.get('affinity_score')}; "
-        f"irritação={updated.get('irritation_score')}."
+        f"respeito={updated.get('respect_score')}; conforto={updated.get('intimacy_score')}; "
+        f"admiração={updated.get('admiration_score')}; irritação={updated.get('irritation_score')}."
     )
     return updated
 
@@ -534,45 +534,12 @@ _DAILY_CONVIVIAL_GAIN: dict[tuple[str, str], tuple[str, int]] = {}
 
 
 def _apply_convivial_affinity_gain(character, user_id, relationship, memory_module):
-    """Dá um pequeno ganho de afinidade/confiança por convivência contínua.
+    """Compatibilidade com chamadas antigas: mensagens neutras não alteram scores.
 
-    Para a Echidna, o ritmo é calibrado para levar de 2 a 3 dias de conversa
-    constante para atingir afinidade máxima (50 -> 100): +1 a cada 5 msgs,
-    com teto de +18 de afinidade por dia.
+    O contador de convivência continua sendo atualizado por register_interaction.
+    Os seis eixos só mudam quando existe um sinal claro e relevante no conteúdo.
     """
-    char_key = str(character or "").strip().casefold()
-    count = int((relationship or {}).get("interaction_count") or 0)
-    irritation = int((relationship or {}).get("irritation_score") or 0)
-    if count <= 0 or irritation >= 25:
-        return None
-    if char_key == "echidna":
-        step_aff, step_trust, daily_cap = 5, 10, 18
-    else:
-        step_aff, step_trust, daily_cap = 3, 6, None
-
-    if count % step_aff != 0:
-        return None
-
-    today = datetime.now().date().isoformat()
-    cache_key = (char_key, str(user_id))
-    if daily_cap is not None:
-        day_saved, gained = _DAILY_CONVIVIAL_GAIN.get(cache_key, (today, 0))
-        if day_saved != today:
-            gained = 0
-        if gained >= daily_cap:
-            return None
-        _DAILY_CONVIVIAL_GAIN[cache_key] = (today, gained + 1)
-
-    updated = memory_module.update_relationship(
-        user_id,
-        trust_delta=1 if count % step_trust == 0 else 0,
-        affinity_delta=1,
-    )
-    print(
-        f"[RELAÇÃO] {character}: ganho por convivência (#{count}); "
-        f"confiança={updated.get('trust_score')}; afinidade={updated.get('affinity_score')}."
-    )
-    return updated
+    return None
 
 
 def update_relationship_from_message(user_id, content, assume_directed=False):
@@ -755,7 +722,7 @@ def record_conversation_signals(character, memory_module, user_id, user_name,
             memory_module.save_emotional_memory(
                 key, user_id, user_name, signal["kind"], signal["summary"],
                 intensity=signal["intensity"], channel_id=channel_id,
-                source_text=content,
+                source_text=(None if signal["kind"] == "vulnerabilidade" else content),
             )
             result["emotion"] = signal["kind"]
             print(f"[EMOÇÃO] {key.title()}: marca '{signal['kind']}' registrada.")
@@ -881,6 +848,7 @@ def build_convivial_context(character, memory_module, user_id, user_name,
     que dependem de consultas caras são reaproveitados.
     """
     cache = context_cache.context_cache
+    days_away = _days_since((previous_relationship or {}).get("last_interaction_at"))
     if use_cache:
         cached = cache.get(character, f"{user_id}", f"{channel_id}:convivial")
         if cached is not None:
@@ -889,11 +857,17 @@ def build_convivial_context(character, memory_module, user_id, user_name,
             except Exception:
                 cached = None
         if cached is not None:
-            relationship = relationship or _safe_relationship(memory_module, user_id)
+            relationship = dict(relationship or _safe_relationship(memory_module, user_id) or {})
+            positive_kinds = {"afeto", "ajuda", "promessa_cumprida", "interesse",
+                              "conversa_marcante", "vulnerabilidade", "orgulho", "desculpa"}
+            relationship["_positive_memory_count"] = sum(
+                1 for row in (memories or [])
+                if str(row.get("kind") or "").casefold() in positive_kinds
+            )
             return conversation_context.build_conversation_context(
                 character, user_id, user_name, channel_rows,
                 relationship=relationship, memories=memories, threads=threads,
-                consequences=consequences, days_away=None,
+                consequences=consequences, days_away=days_away,
                 channel_members=channel_members,
             )
     try:
@@ -963,19 +937,26 @@ def build_convivial_context(character, memory_module, user_id, user_name,
     else:
         current_name = user_name
 
-    # A ausência usa a relação lida ANTES de register_interaction.
-    days_away = None
-    try:
-        days_away = _days_since((previous_relationship or {}).get("last_interaction_at"))
-    except Exception:
-        days_away = None
+    # `days_away` foi calculado antes da leitura do cache, usando a relação
+    # capturada antes de register_interaction.
+    relationship = dict(relationship or {})
+    positive_kinds = {"afeto", "ajuda", "promessa_cumprida", "interesse",
+                      "conversa_marcante", "vulnerabilidade", "orgulho", "desculpa"}
+    relationship["_positive_memory_count"] = sum(
+        1 for row in (memories or [])
+        if str(row.get("kind") or "").casefold() in positive_kinds
+    )
 
     # Irritação cai com o tempo sem interação negativa; confiança e afinidade não.
     try:
         decay = relationship_engine.decay_irritation(relationship, days_away)
         if decay:
             memory_module.update_relationship(user_id, irritation_delta=-decay)
-            relationship = memory_module.get_relationship(user_id)
+            relationship = dict(memory_module.get_relationship(user_id) or {})
+            relationship["_positive_memory_count"] = sum(
+                1 for row in (memories or [])
+                if str(row.get("kind") or "").casefold() in positive_kinds
+            )
             print(f"[RELAÇÃO] {character}: irritação reduzida em {decay} após "
                   f"{int(days_away or 0)} dia(s) sem interação.")
     except Exception as error:

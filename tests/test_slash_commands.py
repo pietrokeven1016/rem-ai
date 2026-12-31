@@ -478,7 +478,7 @@ PRIVATE_COMMANDS = {
     "cancelar_limpeza", "sem_mencoes", "aceitar_mencoes",
     "status_namoro", "nosso_resumo", "album", "apelido",
     "reconciliar", "preferencias_casal", "primeiras_vezes", "tempo_juntos",
-    "rem", "ram", "ambas", "silencio",
+    "relacionamento", "rem", "ram", "ambas", "silencio",
 }
 
 

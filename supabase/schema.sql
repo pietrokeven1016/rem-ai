@@ -10,7 +10,8 @@
 --
 -- Como usar:
 --   * Projeto novo, do zero  -> execute este arquivo inteiro.
---   * Projeto já existente   -> execute só `migracao_v7.sql` (aditivo).
+--   * Projeto já existente   -> execute a migração da versão atual; para o
+--     relacionamento avançado, use `migracao_v20_relacionamento_avancado.sql`.
 --
 -- O arquivo é idempotente: usa IF NOT EXISTS / ADD COLUMN IF NOT EXISTS,
 -- então pode ser executado novamente sem erro e sem apagar dados.
@@ -81,7 +82,10 @@ create table if not exists public.user_relationships (
     user_id              text        primary key,
     trust_score          integer     not null default 50,
     affinity_score       integer     not null default 50,
+    respect_score        integer     not null default 50,
+    intimacy_score       integer     not null default 20,
     irritation_score     integer     not null default 0,
+    admiration_score     integer     not null default 0,
     relationship_summary text        not null default '',
     display_name         text,
     interaction_count    integer     not null default 0,
@@ -147,7 +151,10 @@ create table if not exists public.ram_user_relationships (
     user_id              text        primary key,
     trust_score          integer     not null default 50,
     affinity_score       integer     not null default 50,
+    respect_score        integer     not null default 50,
+    intimacy_score       integer     not null default 20,
     irritation_score     integer     not null default 0,
+    admiration_score     integer     not null default 0,
     relationship_summary text        not null default '',
     display_name         text,
     interaction_count    integer     not null default 0,
@@ -190,13 +197,14 @@ create table if not exists public.ram_private_diary (
 
 create table if not exists public.emotional_memories (
     id            bigint generated always as identity primary key,
-    character     text        not null check (character in ('rem', 'ram')),
+    character     text        not null check (character in ('rem', 'ram', 'echidna', 'shaula')),
     user_id       text        not null,
     user_name     text        not null default '',
     channel_id    text,
     kind          text        not null
                   check (kind in ('afeto', 'ofensa', 'desculpa', 'vulnerabilidade',
-                                  'orgulho', 'decepcao', 'brincadeira')),
+                                  'orgulho', 'decepcao', 'brincadeira', 'ajuda',
+                                  'promessa_cumprida', 'interesse', 'conversa_marcante')),
     intensity     smallint    not null default 1 check (intensity between 1 and 5),
     summary       text        not null,
     source_text   text,
@@ -210,7 +218,7 @@ create index if not exists idx_emotional_memories_channel
 
 create table if not exists public.lasting_consequences (
     id            bigint generated always as identity primary key,
-    character     text        not null check (character in ('rem', 'ram')),
+    character     text        not null check (character in ('rem', 'ram', 'echidna', 'shaula')),
     user_id       text        not null,
     user_name     text        not null default '',
     consequence   text        not null,
@@ -225,7 +233,7 @@ create index if not exists idx_lasting_consequences_user
 
 create table if not exists public.open_threads (
     id            bigint generated always as identity primary key,
-    character     text        not null check (character in ('rem', 'ram')),
+    character     text        not null check (character in ('rem', 'ram', 'echidna', 'shaula')),
     user_id       text        not null,
     user_name     text        not null default '',
     channel_id    text,
@@ -311,13 +319,19 @@ select
     coalesce(r.display_name, m.display_name)    as display_name,
     r.trust_score                               as rem_trust_score,
     r.affinity_score                            as rem_affinity_score,
+    r.respect_score                             as rem_respect_score,
+    r.intimacy_score                            as rem_intimacy_score,
     r.irritation_score                          as rem_irritation_score,
+    r.admiration_score                          as rem_admiration_score,
     r.relationship_summary                      as rem_summary,
     r.interaction_count                         as rem_interaction_count,
     r.updated_at                                as rem_updated_at,
     m.trust_score                               as ram_trust_score,
     m.affinity_score                            as ram_affinity_score,
+    m.respect_score                             as ram_respect_score,
+    m.intimacy_score                            as ram_intimacy_score,
     m.irritation_score                          as ram_irritation_score,
+    m.admiration_score                          as ram_admiration_score,
     m.relationship_summary                      as ram_summary,
     m.interaction_count                         as ram_interaction_count,
     m.updated_at                                as ram_updated_at

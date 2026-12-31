@@ -221,6 +221,80 @@ def relationship_report(rem_memory, ram_memory, target_id: str, target_name: str
             f"(`{target_id}`)\n\n" + "\n\n".join(blocks))
 
 
+def relationship_dashboard_embed(character: str, relationship: dict,
+                                  memories=None, consequences=None):
+    """Painel privado de vínculo com seis eixos independentes e memórias marcantes."""
+    import relationship_engine
+
+    label = _label(character)
+    row = relationship or {}
+    memory_rows = list(memories or [])
+    consequence_rows = list(consequences or [])
+    positive_memory_kinds = {
+        "afeto", "ajuda", "promessa_cumprida", "interesse",
+        "conversa_marcante", "vulnerabilidade", "orgulho", "desculpa",
+    }
+    positive_memory_count = sum(
+        1 for item in memory_rows
+        if str(item.get("kind") or "").casefold() in positive_memory_kinds
+    )
+    stage = relationship_engine.relationship_stage(
+        row, memory_count=positive_memory_count
+    )
+    embed = discord.Embed(
+        title=f"Relacionamento com {label}",
+        description=(f"**{stage}**\n"
+                     "Cada atributo evolui separadamente; mensagens neutras não aumentam os valores."),
+        color=discord.Color.from_rgb(142, 110, 190),
+    )
+    attributes = (
+        ("Confiança", "trust_score", 50, "Quanto confia em você"),
+        ("Afinidade", "affinity_score", 50, "Quanto gosta da convivência"),
+        ("Respeito", "respect_score", 50, "Quanto valoriza suas atitudes e opiniões"),
+        ("Intimidade", "intimacy_score", 20, "Conforto para conversar e compartilhar assuntos pessoais"),
+        ("Irritação", "irritation_score", 0, "Incômodo recente; pode diminuir com o tempo"),
+        ("Admiração", "admiration_score", 0, "Quanto valoriza suas qualidades e conquistas"),
+    )
+    for title, key, default, explanation in attributes:
+        try:
+            value = max(0, min(100, int(row.get(key, default) if row.get(key) is not None else default)))
+        except (TypeError, ValueError):
+            value = default
+        filled = max(0, min(10, round(value / 10)))
+        bar = "▰" * filled + "▱" * (10 - filled)
+        embed.add_field(
+            name=f"{title} · {value}/100",
+            value=f"`{bar}`\n{explanation}",
+            inline=True,
+        )
+
+    memory_lines = []
+    kind_labels = {
+        "afeto": "Momento positivo", "ajuda": "Ajuda oferecida",
+        "promessa_cumprida": "Promessa cumprida", "interesse": "Atenção a uma preferência",
+        "conversa_marcante": "Conversa marcante", "vulnerabilidade": "Confiança compartilhada",
+        "decepcao": "Decepção", "desculpa": "Pedido de desculpas",
+        "orgulho": "Conquista compartilhada", "ofensa": "Atrito",
+        "brincadeira": "Brincadeira",
+    }
+    for memory in memory_rows[:4]:
+        kind = kind_labels.get(str(memory.get("kind") or "").casefold(), "Lembrança")
+        summary = re.sub(r"\s+", " ", str(memory.get("summary") or "")).strip()[:150]
+        if summary:
+            memory_lines.append(f"• **{kind}:** {summary}")
+    for item in consequence_rows[:2]:
+        text = re.sub(r"\s+", " ", str(item.get("consequence") or "")).strip()[:150]
+        if text:
+            memory_lines.append(f"• **Marca duradoura:** {text}")
+    embed.add_field(
+        name="Memórias marcantes",
+        value="\n".join(memory_lines[:5]) if memory_lines else "Ainda não há memórias marcantes registradas.",
+        inline=False,
+    )
+    embed.set_footer(text="Intimidade significa abertura e conforto para conversar, não proximidade física ou obrigação de compartilhar algo.")
+    return embed
+
+
 # ---------------------------------------------------------------------------
 # Montagem dos comandos
 # ---------------------------------------------------------------------------
@@ -433,6 +507,34 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             print(f"[SLASH] relacao {character}: {type(error).__name__}")
             text = "Não consegui consultar a relação agora."
         await interaction.followup.send(text[:1900], ephemeral=False)
+
+    async def relacionamento(interaction: discord.Interaction):
+        """Mostra ao próprio membro o painel privado do vínculo com esta personagem."""
+        await interaction.response.defer(ephemeral=True)
+        memory = _memory_for(character, ctx)
+        user_id = str(interaction.user.id)
+        try:
+            relationship, memories, consequences = await asyncio.gather(
+                asyncio.to_thread(memory.get_relationship, user_id),
+                asyncio.to_thread(memory.get_emotional_memories_layered,
+                                  character, user_id, recent_days=365,
+                                  recent_limit=5, strong_limit=5,
+                                  strong_min_intensity=3),
+                asyncio.to_thread(memory.get_lasting_consequences,
+                                  character, user_id, 5),
+            )
+            embed = relationship_dashboard_embed(
+                character, relationship, memories, consequences
+            )
+            embed.set_author(name=f"{interaction.user.display_name} · vínculo individual")
+        except Exception as error:
+            print(f"[SLASH] relacionamento {character}: {type(error).__name__}: {str(error)[:160]}")
+            embed = discord.Embed(
+                title=f"Relacionamento com {label}",
+                description="Não consegui carregar o painel agora. Tente novamente daqui a pouco.",
+                color=discord.Color.orange(),
+            )
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     async def consequencias(interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=False)
@@ -669,6 +771,7 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         "diario": diario,
         "humor": humor,
         "relacao": relacao,
+        "relacionamento": relacionamento,
         "consequencias": consequencias,
         "assuntos": assuntos,
         "timeline": timeline,
@@ -1408,7 +1511,8 @@ def _profile_text(character: str, user_id: str, memory_module) -> str:
 DESCRIPTIONS = {
     "diario": "Mostra o diário privado da personagem",
     "humor": "O que a personagem está fazendo agora",
-    "relacao": "Mostra a relação de um membro com a personagem (só a faixa, sem números)",
+    "relacao": "Mostra a faixa pública da relação de um membro com a personagem",
+    "relacionamento": "Mostra seu vínculo privado com a personagem, atributos e memórias marcantes",
     "consequencias": "O que ficou marcado na relação com você",
     "assuntos": "Assuntos que ficaram em aberto entre vocês",
     "timeline": "A história de vocês em ordem",

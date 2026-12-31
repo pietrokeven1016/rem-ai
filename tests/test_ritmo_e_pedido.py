@@ -65,15 +65,44 @@ def _seed(character, value, user="7"):
     romance.save_row(row)
 
 
-@pytest.mark.parametrize("roll,expected", [(0.1, True), (0.9, False)])
-def test_sorteio_unico(db, roll, expected):
-    _seed("shaula", 34)
-    assert not romance.draw_proposal("shaula", "7", "Ana", FRIEND, NOW, rng=lambda: 0.0)
-    _seed("shaula", 35)
-    assert romance.draw_proposal("shaula", "7", "Ana", FRIEND, NOW, rng=lambda: roll) is expected
-    assert not romance.draw_proposal("shaula", "7", "Ana", FRIEND,
+@pytest.mark.parametrize("character,base,trigger", [
+    ("rem", 30, 35), ("ram", 30, 35), ("echidna", 30, 35), ("shaula", 35, 40),
+])
+def test_pedido_automatico_exige_cinco_pontos_acima_do_namorar(db, character, base, trigger):
+    assert romance.proposal_interest_threshold(character) == trigger
+    _seed(character, trigger - 1)
+    assert not romance.draw_proposal(character, "7", "Ana", FRIEND, NOW, rng=lambda: 0.0)
+    assert not romance.get_row(character, "7")["habits"].get("proposal_drawn")
+
+    _seed(character, trigger)
+    # O parâmetro rng é legado: mesmo um valor alto não impede o pedido.
+    assert romance.draw_proposal(character, "7", "Ana", FRIEND, NOW, rng=lambda: 0.99)
+    assert not romance.draw_proposal(character, "7", "Ana", FRIEND,
                                      NOW + timedelta(days=9), rng=lambda: 0.0)
-    # Sem sorte, o pedido manual continua funcionando.
+
+
+def test_sorteio_unico(db):
+    _seed("rem", 35)
+    assert romance.draw_proposal("rem", "7", "Ana", FRIEND, NOW, rng=lambda: 0.99)
+    assert not romance.draw_proposal("rem", "7", "Ana", FRIEND,
+                                     NOW + timedelta(days=9), rng=lambda: 0.0)
+
+
+def test_regra_nova_reativa_registros_do_antigo_sorteio(db):
+    _seed("rem", 35)
+    row = romance.get_row("rem", "7")
+    row["habits"] = {"proposal_drawn": True}  # flag antiga podia significar sorteio perdido
+    romance.save_row(row)
+
+    assert romance.draw_proposal("rem", "7", "Ana", FRIEND, NOW)
+    updated = romance.get_row("rem", "7")
+    assert updated["habits"]["proposal_rule_version"] == romance.PROPOSAL_RULE_VERSION
+    assert updated["habits"]["proposal_drawn"] is True
+
+
+def test_pedido_manual_continua_funcionando_no_minimo_original(db):
+    _seed("shaula", romance.SHAULA_ACCEPT_INTEREST)
+    # O /namorar continua usando o limite original; o +5 vale só para a iniciativa dela.
     assert romance.request_dating("shaula", "7", "Ana", FRIEND, NOW)[1]
 
 

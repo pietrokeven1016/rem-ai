@@ -50,7 +50,9 @@ INTEREST_MESSAGE_STEP = 10
 INTEREST_BONUS_MAX_IRRITATION = 20
 USER_SURPRISE_INTEREST = 2
 USER_SURPRISE_INTEREST_HOURS = 24
-PROPOSAL_CHANCE = 0.5     # chance única de ELA pedir ao atingir a pontuação
+PROPOSAL_CHANCE = 0.5     # legado: mantido por compatibilidade; não participa mais da decisão
+PROPOSAL_INTEREST_MARGIN = 5  # ela pede 5 pontos acima do mínimo do /namorar
+PROPOSAL_RULE_VERSION = 2     # permite atualizar tentativas antigas do sorteio de 50%
 REFUSAL_COOLDOWN_DAYS = 1
 AFTER_BREAKUP_DAYS = 3    # depois de terminar, dá chance a quem se esforça
 
@@ -263,6 +265,18 @@ def happiness_delta(relationship, days_absent: float, *, excused: bool = False) 
     if affinity >= 50 and trust >= 45:
         return 3, False
     return 1, False
+
+
+def proposal_interest_threshold(character: str) -> int:
+    """Interesse necessário para a iniciativa da personagem.
+
+    O /namorar continua usando ACCEPT_INTEREST (ou SHAULA_ACCEPT_INTEREST);
+    para ela tomar a iniciativa, exige mais PROPOSAL_INTEREST_MARGIN pontos.
+    """
+    base = (SHAULA_ACCEPT_INTEREST
+            if str(character or "").casefold() == "shaula"
+            else ACCEPT_INTEREST)
+    return base + PROPOSAL_INTEREST_MARGIN
 
 
 def proposal_decision(relationship, row, *, occupied: bool, now=None,
@@ -703,10 +717,11 @@ def request_dating(character, user_id, user_name, relationship, now=None) -> tup
 
 def draw_proposal(character, user_id, user_name, relationship, now=None,
                   rng=random.random) -> bool:
-    """Ela vai pedir este membro em namoro agora?
+    """Ela pede este membro em namoro ao atingir o interesse necessário.
 
-    Sorteia UMA única vez, na primeira conversa em que o membro já seria
-    aceito no /namorar. Se não sair, o pedido fica por conta do membro.
+    O pedido é determinístico: exige o mínimo do /namorar + 5 pontos.
+    `rng` permanece na assinatura por compatibilidade com chamadas antigas,
+    mas não é mais usado. O pedido continua sendo oferecido apenas uma vez.
     """
     character = str(character).casefold()
     now = now or _now()
@@ -714,11 +729,29 @@ def draw_proposal(character, user_id, user_name, relationship, now=None,
         return False
     row = get_row(character, user_id)
     habits = dict(row.get("habits") or {})
-    if row.get("status") == "dating" or habits.get("proposal_drawn"):
+    if row.get("status") == "dating":
+        return False
+
+    # Atualização única dos registros antigos: no sistema de 50%,
+    # `proposal_drawn` também era gravado quando o sorteio falhava.
+    # A nova regra dá uma única oportunidade pelo novo limite determinístico.
+    if int(habits.get("proposal_rule_version") or 0) < PROPOSAL_RULE_VERSION:
+        # Um término anterior já marca `proposal_drawn` para impedir que ela
+        # volte a pedir namoro automaticamente após a separação. Preserve isso.
+        if row.get("status") != "ended":
+            habits.pop("proposal_drawn", None)
+        habits["proposal_rule_version"] = PROPOSAL_RULE_VERSION
+        row["habits"] = habits
+        save_row(row)
+
+    if habits.get("proposal_drawn"):
+        return False
+    if int(row.get("interest") or 0) < proposal_interest_threshold(character):
         return False
     if _score(relationship, "irritation_score", 0) >= INTEREST_BONUS_MAX_IRRITATION:
         return False
-    # Checagem barata primeiro: evita consultar o banco a cada mensagem.
+    # Mantém todos os requisitos normais do /namorar: confiança, afinidade,
+    # irritação, recusas recentes e término recente. Só o interesse exige +5.
     if not proposal_decision(relationship, row, occupied=False, now=now)[0]:
         return False
     if world_is_with(character, user_id, user_name):
@@ -732,9 +765,10 @@ def draw_proposal(character, user_id, user_name, relationship, now=None,
     if occupied:
         return False
     habits["proposal_drawn"] = True
+    habits["proposal_rule_version"] = PROPOSAL_RULE_VERSION
     row.update({"habits": habits, "user_name": str(user_name or "")[:100]})
     save_row(row)
-    return rng() < PROPOSAL_CHANCE
+    return True
 
 
 def cancel_proposal_draw(character, user_id) -> None:
