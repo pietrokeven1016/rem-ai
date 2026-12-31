@@ -2192,6 +2192,18 @@ async def on_ready():
     start_background_task("birthday_rem", birthday_loop("rem", bot))
     start_background_task("promise_followups", promise_followup_loop())
     start_background_task("romance", romance_loop())
+    # Disparo único de Ano Novo 2027: a tarefa é iniciada apenas pela Rem e
+    # aguarda as quatro contas ficarem prontas antes de publicar cada saudação.
+    import new_year_events
+    start_background_task(
+        "new_year_2027",
+        new_year_events.schedule_new_year_2027({
+            "rem": bot,
+            "ram": ram_bot,
+            "echidna": echidna_bot if ECHIDNA_DISCORD_TOKEN else None,
+            "shaula": shaula_bot if SHAULA_DISCORD_TOKEN else None,
+        }),
+    )
 
 
 async def _rem_message_dispatch(message):

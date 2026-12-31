@@ -2056,6 +2056,53 @@ def user_surprise(character, user_id, user_name="", description="", now=None,
     return True, f"**{who}** ficou surpresa com o seu gesto (_\"{detail}\"_). Ela gostou de você um pouco mais!"
 
 
+def choose_top_interest(rows) -> dict | None:
+    """Escolhe o maior interesse romântico entre vínculos ativos/não encerrados."""
+    candidates = []
+    for raw in rows or []:
+        row = dict(raw or {})
+        status = str(row.get("status") or "none").casefold()
+        user_id = str(row.get("user_id") or "").strip()
+        try:
+            interest = int(row.get("interest") or 0)
+        except (TypeError, ValueError):
+            continue
+        if status not in {"none", "dating"} or not user_id.isdigit() or interest <= 0:
+            continue
+        row["interest"] = interest
+        candidates.append(row)
+    if not candidates:
+        return None
+    candidates.sort(
+        key=lambda row: (
+            int(row.get("interest") or 0),
+            str(row.get("updated_at") or ""),
+            str(row.get("user_id") or ""),
+        ),
+        reverse=True,
+    )
+    return candidates[0]
+
+
+def get_top_romantic_interest(character) -> dict | None:
+    """Retorna o membro com maior interesse romântico ativo desta personagem."""
+    character = str(character or "").casefold()
+    if not supports(character):
+        return None
+    result = (
+        _db().table(TABLE)
+        .select("character,user_id,user_name,interest,status,updated_at")
+        .eq("character", character)
+        .in_("status", ["none", "dating"])
+        .gt("interest", 0)
+        .order("interest", desc=True)
+        .order("updated_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    return choose_top_interest(result.data or [])
+
+
 def list_interested(character, min_interest=15, limit=10) -> list[dict]:
     """Lista todas as pessoas solteiras pelas quais a personagem tem interesse simultâneo."""
     character = str(character or "").casefold()

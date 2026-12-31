@@ -401,10 +401,13 @@ async def _run_ai_command(interaction, ctx: dict, character: str, command: str,
         pass
 
     if command == "carta":
+        topic = str(pergunta or "").strip()[:300]
         prompt = (
-            "Escreva uma carta curta (até 5 frases) para esta pessoa. "
+            "Escreva uma carta pessoal e curta (até 5 frases) para esta pessoa. "
             "Comece com um vocativo e termine com uma despedida, na voz da personagem. "
-            "Sem listas, sem explicações."
+            "Use detalhes reais do vínculo apenas se estiverem no contexto/persona; "
+            "não invente acontecimentos. Sem listas ou explicações."
+            + (f"\nTema opcional: {topic}" if topic else "")
         )
         temperature = 0.85
     else:
@@ -827,15 +830,26 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             text = "Não consegui registrar o presente agora."
         await interaction.followup.send(text[:1900], ephemeral=False)
 
-    async def carta(interaction: discord.Interaction):
+    async def carta(interaction: discord.Interaction, tema: str = ""):
+        """A personagem escreve uma carta pessoal para quem executou o comando."""
         await interaction.response.defer(ephemeral=False)
-        text = await _run_ai_command(interaction, ctx, character, "carta", "")
-        if str(character).casefold() in {"rem", "ram"} and text and not text.startswith(("Não consegui", "Calma.")):
+        text = await _run_ai_command(interaction, ctx, character, "carta", tema)
+        if text and not text.startswith(("Não consegui", "Calma.")):
             try:
                 import romance
-                await asyncio.to_thread(romance.register_letter, character, str(interaction.user.id))
+                await asyncio.to_thread(
+                    romance.register_letter, character, str(interaction.user.id)
+                )
             except Exception as error:
                 print(f"[ROMANCE] carta {character}: {type(error).__name__}")
+            if str(character).casefold() == "echidna":
+                try:
+                    await asyncio.to_thread(
+                        _memory_for(character, ctx).save_letter,
+                        str(interaction.user.id), text,
+                    )
+                except Exception as error:
+                    print(f"[CARTA] Echidna: falha ao guardar: {type(error).__name__}")
         await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def fofoca(interaction: discord.Interaction, membro: discord.Member):
@@ -1554,7 +1568,6 @@ def _build_character_commands(character: str, ctx: dict) -> list:
     if str(character).casefold() in {"rem", "ram", "echidna", "shaula"}:
         for removed in (
             "assuntos",
-            "carta",
             "consequencias",
             "diario",
             "humor",
