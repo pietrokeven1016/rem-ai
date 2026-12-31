@@ -33,13 +33,63 @@ def test_delivery_window_allows_six_hour_restart_recovery_only():
     )
 
 
-def test_each_character_has_a_greeting_and_only_selected_user_is_mentioned():
-    for character in ("rem", "ram", "echidna", "shaula"):
-        mention, greeting = new_year_events.compose_greeting(character, "123456789012345678")
+def test_each_character_has_personalized_greeting_with_real_discord_mention():
+    expected_fragments = {
+        "rem": "Sabe... fico muito feliz por ter você comigo.",
+        "ram": "Ram não costuma admitir essas coisas",
+        "echidna": "conhecer melhor você foi uma das experiências",
+        "shaula": "Ter você por perto em mais um ano!",
+    }
+    for character, fragment in expected_fragments.items():
+        mention, greeting = new_year_events.compose_greeting(
+            character, "123456789012345678"
+        )
         assert mention == "<@123456789012345678>"
-        assert "Ano Novo" in greeting
-        no_mention, _ = new_year_events.compose_greeting(character, None)
-        assert no_mention is None
+        assert greeting.count(mention) == 1
+        assert greeting.startswith("Feliz Ano Novo")
+        assert fragment in greeting
+        assert "Mestre" not in greeting
+        assert "Barusu" not in greeting
+
+
+def test_invalid_or_missing_user_id_does_not_create_fake_mention():
+    for invalid_id in (None, "", "@alguem", "abc123"):
+        mention, greeting = new_year_events.compose_greeting("rem", invalid_id)
+        assert mention is None
+        assert greeting == ""
+
+
+def test_each_character_uses_the_exact_prepared_romance_image_name(tmp_path):
+    expected = {
+        "rem": "rem_ano_novo.png",
+        "ram": "ram_ano_novo.png",
+        "echidna": "echidna_ano_novo.png",
+        "shaula": "shaula_ano_novo.png",
+    }
+    for character, filename in expected.items():
+        path = new_year_events.image_path_for(character, tmp_path)
+        assert path == tmp_path / filename
+        assert path.name == filename
+
+
+def test_unknown_character_is_rejected_for_greeting_and_image():
+    import pytest
+    with pytest.raises(ValueError):
+        new_year_events.compose_greeting("unknown", "123456789012345678")
+    with pytest.raises(ValueError):
+        new_year_events.image_path_for("unknown")
+
+
+def test_asset_preflight_reports_only_real_files(tmp_path):
+    (tmp_path / "rem_ano_novo.png").write_bytes(b"rem")
+    (tmp_path / "ram_ano_novo.png").write_bytes(b"ram")
+    result = new_year_events.validate_image_assets(tmp_path)
+    assert result == {
+        "rem": True,
+        "ram": True,
+        "echidna": False,
+        "shaula": False,
+    }
 
 
 def test_top_romantic_interest_chooses_highest_active_not_ended():
@@ -68,3 +118,128 @@ def test_carta_is_not_removed_from_common_character_callbacks():
     removed_block = removed_block[:removed_block.index('):')]
     assert '"carta"' not in removed_block
     assert 'async def carta(interaction: discord.Interaction, tema: str = "")' in source
+
+
+def test_send_uses_real_ping_and_attaches_the_exact_character_image(tmp_path, monkeypatch):
+    import asyncio
+    import sys
+    import types
+
+    selected_user = "123456789012345678"
+    image_name = "ram_ano_novo.png"
+    image_path = tmp_path / image_name
+    image_path.write_bytes(b"fake-image-bytes-for-test")
+
+    sent_payload = {}
+    delivery_updates = []
+
+    class FakeEmbed:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.image_url = None
+            self.footer = None
+
+        def set_image(self, *, url):
+            self.image_url = url
+
+        def set_footer(self, *, text):
+            self.footer = text
+
+    class FakeFile:
+        def __init__(self, path, *, filename):
+            self.path = path
+            self.filename = filename
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class FakeObject:
+        def __init__(self, *, id):
+            self.id = id
+
+    class FakeAllowedMentions:
+        def __init__(self, **kwargs):
+            self.__dict__.update(kwargs)
+
+    fake_discord = types.SimpleNamespace(
+        Embed=FakeEmbed,
+        File=FakeFile,
+        Object=FakeObject,
+        AllowedMentions=FakeAllowedMentions,
+        Color=types.SimpleNamespace(blurple=lambda: "purple"),
+    )
+    fake_romance = types.SimpleNamespace(
+        get_top_romantic_interest=lambda character: {"user_id": selected_user, "interest": 88}
+    )
+    monkeypatch.setitem(sys.modules, "discord", fake_discord)
+    monkeypatch.setitem(sys.modules, "romance", fake_romance)
+    monkeypatch.setattr(new_year_events, "_get_delivery", lambda character: None)
+    monkeypatch.setattr(
+        new_year_events, "_set_delivery",
+        lambda character, status, **kwargs: delivery_updates.append((character, status, kwargs)),
+    )
+    new_year_events._LOCAL_DELIVERED.discard("ram")
+
+    class FakeChannel:
+        async def send(self, **kwargs):
+            sent_payload.update(kwargs)
+            return types.SimpleNamespace(id=987654321)
+
+    channel = FakeChannel()
+    client = types.SimpleNamespace(
+        is_ready=lambda: True,
+        get_channel=lambda channel_id: channel,
+        user=types.SimpleNamespace(id=555),
+    )
+
+    assert asyncio.run(
+        new_year_events._send_character("ram", client, asset_directory=tmp_path)
+    ) is True
+
+    assert sent_payload["content"].startswith(f"Feliz Ano Novo, <@{selected_user}>.")
+    assert "Barusu" not in sent_payload["content"]
+    assert sent_payload["file"].filename == image_name
+    assert sent_payload["embed"].image_url == f"attachment://{image_name}"
+    allowed = sent_payload["allowed_mentions"]
+    assert [user.id for user in allowed.users] == [int(selected_user)]
+    assert allowed.roles is False and allowed.everyone is False
+    assert any(status == "sent" for _, status, _ in delivery_updates)
+    new_year_events._LOCAL_DELIVERED.discard("ram")
+
+
+def test_send_does_not_publish_incomplete_greeting_when_image_is_missing(tmp_path, monkeypatch):
+    import asyncio
+    import sys
+    import types
+
+    monkeypatch.setitem(
+        sys.modules, "discord",
+        types.SimpleNamespace(),
+    )
+    monkeypatch.setitem(
+        sys.modules, "romance",
+        types.SimpleNamespace(
+            get_top_romantic_interest=lambda character: {"user_id": "123456789012345678", "interest": 70}
+        ),
+    )
+    monkeypatch.setattr(new_year_events, "_get_delivery", lambda character: None)
+
+    class FakeChannel:
+        sent = False
+
+        async def send(self, **kwargs):
+            self.sent = True
+
+    channel = FakeChannel()
+    client = types.SimpleNamespace(
+        is_ready=lambda: True,
+        get_channel=lambda channel_id: channel,
+        user=types.SimpleNamespace(id=555),
+    )
+
+    result = asyncio.run(
+        new_year_events._send_character("echidna", client, asset_directory=tmp_path)
+    )
+    assert result is False
+    assert channel.sent is False

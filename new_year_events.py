@@ -18,23 +18,40 @@ MAX_CATCH_UP = timedelta(hours=6)
 DELIVERY_TABLE = "scheduled_event_deliveries"
 ASSET_DIRECTORY = Path(__file__).resolve().parent / "assets" / "romance"
 
+# A menção é inserida no texto da própria mensagem (content), nunca apenas
+# dentro do embed: o Discord não dispara notificações por menções em embeds.
 GREETINGS = {
     "rem": (
-        "Feliz Ano Novo! Espero que 2027 traga muitos momentos tranquilos, "
-        "alegria e motivos para sorrir. Obrigada por ter feito parte do meu ano. — Rem"
+        "Feliz Ano Novo, {mention}! Sabe... fico muito feliz por ter você comigo. "
+        "Espero que neste novo ano a gente ainda compartilhe muitos momentos, "
+        "conversas e lembranças. Quero continuar vendo você sorrir. Cuide-se, "
+        "está bem? Feliz 2027!"
     ),
     "ram": (
-        "Feliz Ano Novo. Hmph... espero que 2027 seja um bom ano para você. "
-        "Não se acostume com tanta gentileza da Ram. — Ram"
+        "Feliz Ano Novo, {mention}. Ram não costuma admitir essas coisas, mas sua "
+        "presença tornou meu ano um pouco mais interessante. Espero que continue "
+        "por perto em 2027. E não pense que isso significa que vou deixar de "
+        "implicar com você. ❤️"
     ),
     "echidna": (
-        "Feliz Ano Novo! Estou curiosa para descobrir quais possibilidades "
-        "e acontecimentos 2027 reservará. Que seja um ano interessante. — Echidna"
+        "Feliz Ano Novo, {mention}! Entre tantas descobertas deste ano, conhecer "
+        "melhor você foi uma das experiências que guardarei com carinho. Espero "
+        "que 2027 nos proporcione novas conversas e momentos agradáveis. Tenho "
+        "curiosidade para descobrir o que ainda viveremos."
     ),
     "shaula": (
-        "Mestre, feliz Ano Novoooo! Que 2027 venha brilhando, cheio de estrelas, "
-        "aventuras e coisas boas para você! — Shaula"
+        "Feliz Ano Novoooo, {mention}! Sabe o que seria ainda melhor do que todas "
+        "aquelas estrelas brilhando no céu? Ter você por perto em mais um ano! "
+        "Espero que 2027 seja cheio de aventuras, momentos felizes e muitas "
+        "visitas suas às Plêiades! 💜"
     ),
+}
+
+IMAGE_FILES = {
+    "rem": "rem_ano_novo.png",
+    "ram": "ram_ano_novo.png",
+    "echidna": "echidna_ano_novo.png",
+    "shaula": "shaula_ano_novo.png",
 }
 
 _LOCAL_DELIVERED: set[str] = set()
@@ -61,13 +78,35 @@ def is_within_delivery_window(now: datetime | None = None) -> bool:
 
 
 def compose_greeting(character: str, user_id: str | None) -> tuple[str | None, str]:
-    """Devolve o conteúdo da menção (se houver) e a saudação da personagem."""
+    """Monta a saudação com a menção real do membro no texto da mensagem.
+
+    Sem um ID válido, não inventa um destinatário: o chamador deve cancelar o
+    envio para não publicar uma saudação romântica sem a pessoa selecionada.
+    """
     key = str(character or "").casefold()
     if key not in GREETINGS:
         raise ValueError(f"Personagem não suportada: {character}")
     valid_id = str(user_id or "").strip()
-    mention = f"<@{valid_id}>" if valid_id.isdigit() else None
-    return mention, GREETINGS[key]
+    if not valid_id.isdigit():
+        return None, ""
+    mention = f"<@{valid_id}>"
+    return mention, GREETINGS[key].format(mention=mention)
+
+
+def image_path_for(character: str, asset_directory: Path = ASSET_DIRECTORY) -> Path:
+    """Resolve o PNG exato de cada personagem dentro de assets/romance."""
+    key = str(character or "").casefold()
+    if key not in IMAGE_FILES:
+        raise ValueError(f"Personagem não suportada: {character}")
+    return Path(asset_directory) / IMAGE_FILES[key]
+
+
+def validate_image_assets(asset_directory: Path = ASSET_DIRECTORY) -> dict[str, bool]:
+    """Verifica os quatro arquivos antes da virada e retorna o estado de cada um."""
+    return {
+        character: image_path_for(character, asset_directory).is_file()
+        for character in IMAGE_FILES
+    }
 
 
 def _get_delivery(character: str) -> dict | None:
@@ -175,20 +214,31 @@ async def _send_character(character: str, client, *, asset_directory: Path = ASS
         user_id = str((interest_row or {}).get("user_id") or "") or None
     except Exception as error:
         print(f"[ANO-NOVO] {character}: falha ao consultar maior interesse: {type(error).__name__}: {str(error)[:180]}")
-        user_id = None
+        return False
 
     mention, greeting = compose_greeting(character, user_id)
-    content = mention or "Feliz Ano Novo a todos!"
-    embed = discord.Embed(description=greeting, color=discord.Color.blurple())
-    embed.set_footer(text=marker)
+    if not mention:
+        print(
+            f"[ANO-NOVO] {character}: nenhum membro com interesse romântico positivo "
+            "foi encontrado; envio cancelado para não marcar uma pessoa aleatória."
+        )
+        return False
 
-    image_path = Path(asset_directory) / f"{character}_ano_novo.png"
-    file = None
-    if image_path.is_file():
-        file = discord.File(str(image_path), filename=image_path.name)
-        embed.set_image(url=f"attachment://{image_path.name}")
-    else:
-        print(f"[ANO-NOVO] {character}: imagem não encontrada em {image_path}; enviando saudação sem imagem.")
+    image_path = image_path_for(character, asset_directory)
+    image_name = image_path.name
+    if not image_path.is_file():
+        print(
+            f"[ANO-NOVO] {character}: imagem obrigatória não encontrada em "
+            f"{image_path}; envio cancelado."
+        )
+        return False
+
+    # O texto com <@id> fica em content (não só no embed), para o Discord
+    # realmente notificar o membro. A lista permitida limita o ping a esse ID.
+    embed = discord.Embed(color=discord.Color.blurple())
+    embed.set_image(url=f"attachment://{image_name}")
+    embed.set_footer(text=marker)
+    file = discord.File(str(image_path), filename=image_name)
 
     allowed = discord.AllowedMentions(
         users=[discord.Object(id=int(user_id))] if user_id and user_id.isdigit() else [],
@@ -199,10 +249,12 @@ async def _send_character(character: str, client, *, asset_directory: Path = ASS
             await asyncio.to_thread(_set_delivery, character, "sending", user_id=user_id)
         except Exception as error:
             print(f"[ANO-NOVO] {character}: não salvou estado 'sending': {type(error).__name__}")
-        kwargs = {"content": content, "embed": embed, "allowed_mentions": allowed}
-        if file is not None:
-            kwargs["file"] = file
-        sent = await channel.send(**kwargs)
+        sent = await channel.send(
+            content=greeting,
+            embed=embed,
+            file=file,
+            allowed_mentions=allowed,
+        )
         _LOCAL_DELIVERED.add(character)
         try:
             await asyncio.to_thread(
@@ -228,6 +280,13 @@ async def _send_character(character: str, client, *, asset_directory: Path = ASS
 
 async def schedule_new_year_2027(clients: dict[str, object]) -> None:
     """Aguarda a virada e envia uma saudação por conta de personagem."""
+    for character, found in validate_image_assets().items():
+        image_path = image_path_for(character)
+        if found:
+            print(f"[ANO-NOVO] {character}: imagem pronta: {image_path}")
+        else:
+            print(f"[ANO-NOVO] ERRO: imagem obrigatória ausente: {image_path}")
+
     now = normalize_now()
     if now > TARGET_AT + MAX_CATCH_UP:
         print("[ANO-NOVO] Janela de envio encerrada; não vou enviar uma saudação atrasada.")
