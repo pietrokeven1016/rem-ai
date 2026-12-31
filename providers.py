@@ -3,6 +3,7 @@ import os
 import time
 import threading
 import httpx
+import ai_limits
 from groq import Groq
 from google import genai
 from google.genai import types
@@ -139,6 +140,7 @@ def _safe_error_text(error):
 
 
 def mark_provider_failure(name, error):
+    ai_limits.record_failure(name, error)
     with provider_state_lock:
         provider_cooldowns[name] = (
             time.monotonic() + provider_cooldown_seconds(error)
@@ -200,7 +202,10 @@ def call_gemini(system_prompt, user_prompt, temperature, max_output_tokens, conv
 
 
 def call_groq(system_prompt, user_prompt, temperature, max_output_tokens, conversation_history=None):
-    response = groq_client.chat.completions.create(
+    completions = groq_client.chat.completions
+    # A resposta "crua" traz os cabeçalhos com o saldo de uso do Groq.
+    raw_api = getattr(completions, "with_raw_response", None)
+    response = (raw_api or completions).create(
         model=GROQ_MODEL,
         messages=_build_chat_messages(system_prompt, user_prompt, conversation_history),
         temperature=temperature,
@@ -208,6 +213,9 @@ def call_groq(system_prompt, user_prompt, temperature, max_output_tokens, conver
         reasoning_effort="low",
         include_reasoning=False,
     )
+    if raw_api:
+        ai_limits.record_groq_headers(response.headers)
+        response = response.parse()
     return extract_groq_text(response)
 
 
@@ -256,10 +264,13 @@ def call_cloudflare(system_prompt, user_prompt, temperature, max_output_tokens, 
     )
 
     if response.is_error:
-        raise RuntimeError(
+        failure = RuntimeError(
             f"Cloudflare Chat Completions HTTP {response.status_code}: "
             f"{response.text[:500]}"
         )
+        failure.status_code = response.status_code
+        failure.response = response
+        raise failure
 
     try:
         data = response.json()
@@ -400,6 +411,7 @@ def call_ai(
             if answer:
                 with provider_state_lock:
                     provider_cooldowns[name] = 0.0
+                ai_limits.record_success(name)
                 print(f"[IA] Resposta recebida do provedor {name} ({elapsed:.2f}s).")
                 print(f"[TEMPO] Geração IA concluída em {time.monotonic() - request_started:.2f}s.")
                 return answer

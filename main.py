@@ -84,6 +84,7 @@ DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 RAM_DISCORD_TOKEN = os.environ["RAM_DISCORD_TOKEN"]
 ECHIDNA_DISCORD_TOKEN = os.getenv("ECHIDNA_DISCORD_TOKEN", "").strip()
 
+import ai_limits
 from providers import call_ai, configured_provider_names
 
 SHAULA_DISCORD_TOKEN = os.getenv("SHAULA_DISCORD_TOKEN", "").strip()
@@ -190,6 +191,7 @@ def _register_slash_commands():
         slash.register_character_commands(shaula_command_tree, "shaula", shared)
     # Administração na mesma árvore da Rem: um cliente só aceita uma árvore.
     slash.register_admin_commands(rem_command_tree, shared)
+    ai_limits.register_command(rem_command_tree)
     _slash_commands_registered = True
 
 
