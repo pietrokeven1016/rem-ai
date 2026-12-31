@@ -23,7 +23,7 @@ def _parse_order(env_name: str, default: tuple[str, ...]) -> list[str]:
     raw = os.getenv(env_name, "").strip()
     if not raw:
         return list(default)
-    valid = {"Gemini", "Groq", "Cloudflare", "OpenRouter"}
+    valid = {"Gemini", "Groq", "Cloudflare", "OpenRouter", "NVIDIA"}
     alias = {name.casefold(): name for name in valid}
     items = []
     for part in raw.split(","):
@@ -59,7 +59,7 @@ def provider_order_for(difficulty: str) -> list[str]:
     """Retorna a ordem recomendada de provedores para a dificuldade informada."""
     level = str(difficulty or "normal").strip().casefold()
     if level == "simple":
-        return _parse_order("AI_ORDER_SIMPLE", ("Groq", "Cloudflare", "OpenRouter", "Gemini"))
+        return _parse_order("AI_ORDER_SIMPLE", ("Groq", "Cloudflare", "OpenRouter", "NVIDIA", "Gemini"))
     if level == "complex":
-        return _parse_order("AI_ORDER_COMPLEX", ("Gemini", "OpenRouter", "Groq", "Cloudflare"))
-    return _parse_order("AI_ORDER_NORMAL", ("Gemini", "Groq", "Cloudflare", "OpenRouter"))
+        return _parse_order("AI_ORDER_COMPLEX", ("Gemini", "OpenRouter", "Groq", "Cloudflare", "NVIDIA"))
+    return _parse_order("AI_ORDER_NORMAL", ("Gemini", "Groq", "Cloudflare", "OpenRouter", "NVIDIA"))

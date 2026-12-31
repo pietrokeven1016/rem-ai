@@ -1,8 +1,8 @@
 """Acompanha limites de uso das IAs e monta o relatório do /limites_ia.
 
 O estado fica em memória: reiniciar o bot zera contagens e bloqueios vistos.
-OpenRouter e Cloudflare são consultados ao vivo; o Groq informa o saldo nos
-cabeçalhos de cada resposta; no Gemini só é possível estimar.
+OpenRouter e Cloudflare são consultados ao vivo; o Groq informa limites nos
+cabeçalhos; Gemini e NVIDIA são acompanhados pelas chamadas e erros observados.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 OWNER_ID = "928304614594449459"
-PROVIDERS = ("Gemini", "Groq", "Cloudflare", "OpenRouter")
+PROVIDERS = ("Gemini", "Groq", "Cloudflare", "OpenRouter", "NVIDIA")
 
 _lock = threading.Lock()
 _limits: dict[str, dict] = {}       # último limite atingido
@@ -154,10 +154,19 @@ def classify_error(name: str, error, now: float) -> dict:
         if wait is not None:
             until = now + wait
     if until is None:
-        reset = headers.get("x-ratelimit-reset") or _search(
-            r"x-ratelimit-reset['\"]?\s*:\s*['\"]?(\d{10,13})", text)
-        if name == "OpenRouter" and reset and reset.isdigit():
-            until = int(reset) / (1000 if len(reset) >= 13 else 1)
+        reset = (headers.get("x-ratelimit-reset")
+                 or headers.get("ratelimit-reset")
+                 or headers.get("x-ratelimit-reset-requests")
+                 or headers.get("x-ratelimit-reset-tokens")
+                 or _search(r"x-ratelimit-reset['\"]?\s*:\s*['\"]?(\d{10,13})", text))
+        if reset:
+            reset_text = str(reset).strip()
+            if reset_text.isdigit() and len(reset_text) >= 10:
+                until = int(reset_text) / (1000 if len(reset_text) >= 13 else 1)
+            else:
+                wait = parse_duration(reset_text)
+                if wait is not None:
+                    until = now + wait
     if until is None and name == "Groq":
         for resource in ("requests", "tokens"):
             if headers.get(f"x-ratelimit-remaining-{resource}") == "0":
@@ -314,7 +323,7 @@ def build_report(configured, cooldowns: dict, openrouter: dict, cloudflare: dict
             else:
                 details.append("Saldo aparece depois da primeira resposta do Groq")
 
-        else:  # Gemini
+        elif name == "Gemini":
             used = calls.get(name, 0)
             total = _env_int("GEMINI_DAILY_LIMIT", 0) or gemini_seen
             spent = bool(limit and limit["window"] == "dia"
@@ -326,6 +335,11 @@ def build_report(configured, cooldowns: dict, openrouter: dict, cloudflare: dict
             else:
                 details.append(f"Pedidos do bot hoje: {used}. Para estimar quanto falta, "
                                "defina GEMINI_DAILY_LIMIT")
+
+        elif name == "NVIDIA":
+            used = calls.get(name, 0)
+            details.append(f"Chamadas do bot hoje: {used}. O painel da NVIDIA mostra "
+                           "os limites/saldo da conta; este comando acompanha erros e cooldown.")
 
         active = limit and (limit["until"] is None or limit["until"] > now)
         retry = cooldowns.get(name, 0)

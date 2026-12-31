@@ -12,12 +12,14 @@ from openai import OpenAI
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
 CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
 CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID")
 
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openrouter/free")
+NVIDIA_MODEL = os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3-nano-30b-a3b")
 CLOUDFLARE_MODEL = os.getenv(
     "CLOUDFLARE_MODEL", "@cf/meta/llama-3.1-8b-instruct-fast"
 )
@@ -28,11 +30,12 @@ configured_provider_names = [
         ("Groq", bool(GROQ_API_KEY)),
         ("Cloudflare", bool(CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID)),
         ("OpenRouter", bool(OPENROUTER_API_KEY)),
+        ("NVIDIA", bool(NVIDIA_API_KEY)),
     ) if available
 ]
 if not configured_provider_names:
     raise RuntimeError(
-        "Configure pelo menos uma API: Gemini, Groq, Cloudflare ou OpenRouter."
+        "Configure pelo menos uma API: Gemini, Groq, Cloudflare, OpenRouter ou NVIDIA."
     )
 
 gemini_client = (
@@ -55,9 +58,18 @@ openrouter_client = (
     )
     if OPENROUTER_API_KEY else None
 )
+nvidia_client = (
+    OpenAI(
+        base_url="https://integrate.api.nvidia.com/v1",
+        api_key=NVIDIA_API_KEY,
+        timeout=50.0,
+        max_retries=0,
+    )
+    if NVIDIA_API_KEY else None
+)
 
 provider_state_lock = threading.Lock()
-provider_cooldowns = {name: 0.0 for name in ("Gemini", "Groq", "Cloudflare", "OpenRouter")}
+provider_cooldowns = {name: 0.0 for name in ("Gemini", "Groq", "Cloudflare", "OpenRouter", "NVIDIA")}
 
 def extract_gemini_text(response):
     try:
@@ -132,7 +144,7 @@ def _safe_error_text(error):
     message = str(error)
     for secret in (
         GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY,
-        CLOUDFLARE_API_TOKEN,
+        NVIDIA_API_KEY, CLOUDFLARE_API_TOKEN,
     ):
         if secret:
             message = message.replace(secret, "[REDACTED]")
@@ -140,11 +152,17 @@ def _safe_error_text(error):
 
 
 def mark_provider_failure(name, error):
-    ai_limits.record_failure(name, error)
+    now_wall = time.time()
+    ai_limits.record_failure(name, error, now=now_wall)
+    cooldown = provider_cooldown_seconds(error)
+    try:
+        limit_info = ai_limits.classify_error(name, error, now_wall)
+        if limit_info.get("kind") == "limit" and limit_info.get("until"):
+            cooldown = max(1, limit_info["until"] - now_wall)
+    except Exception:
+        pass
     with provider_state_lock:
-        provider_cooldowns[name] = (
-            time.monotonic() + provider_cooldown_seconds(error)
-        )
+        provider_cooldowns[name] = time.monotonic() + cooldown
     print(
         f"[IA] Provedor {name} indisponível temporariamente: "
         f"{type(error).__name__}: {_safe_error_text(error)}"
@@ -351,6 +369,29 @@ def call_openrouter(system_prompt, user_prompt, temperature, max_output_tokens, 
     )
 
 
+def call_nvidia(system_prompt, user_prompt, temperature, max_output_tokens, conversation_history=None):
+    """Chama o catálogo hospedado da NVIDIA por endpoint OpenAI-compatible."""
+    response = nvidia_client.chat.completions.create(
+        model=NVIDIA_MODEL,
+        messages=_build_chat_messages(system_prompt, user_prompt, conversation_history),
+        temperature=temperature,
+        max_tokens=max(64, int(max_output_tokens or 0)),
+    )
+    answer = extract_openai_text(response)
+    if answer:
+        return answer
+    choice = None
+    try:
+        choice = response.choices[0]
+    except (AttributeError, IndexError, TypeError):
+        pass
+    raise RuntimeError(
+        "NVIDIA retornou resposta sem texto; "
+        f"modelo={getattr(response, 'model', None) or NVIDIA_MODEL}; "
+        f"finish_reason={getattr(choice, 'finish_reason', None)}"
+    )
+
+
 def call_ai(
     system_prompt,
     user_prompt,
@@ -382,6 +423,7 @@ def call_ai(
         "Groq": (groq_client, call_groq),
         "Cloudflare": (bool(CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID), call_cloudflare),
         "OpenRouter": (openrouter_client, call_openrouter),
+        "NVIDIA": (nvidia_client, call_nvidia),
     }
     providers = [
         (name, *provider_map[name])

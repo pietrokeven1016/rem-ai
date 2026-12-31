@@ -263,3 +263,13 @@ A fase do relacionamento é narrativa (início, confortável, profundo ou desgas
 Variáveis: `ROMANCE_ENABLED`, `ROMANCE_AUTO_BREAKUP` (veja `.env.example`).
 Código em `romance.py`; testes em `tests/test_romance.py`.
 
+## NVIDIA NIM (opcional)
+
+Para ativar o provedor NVIDIA, configure `NVIDIA_API_KEY` nas variáveis de ambiente.
+O código usa o endpoint OpenAI-compatible `https://integrate.api.nvidia.com/v1`.
+O modelo padrão é `nvidia/nemotron-3-nano-30b-a3b`; altere `NVIDIA_MODEL` se
+seu catálogo/conta disponibilizar outro modelo. A NVIDIA entra como fallback na
+ordem padrão e também pode ser posicionada usando `AI_ORDER_SIMPLE`,
+`AI_ORDER_NORMAL` e `AI_ORDER_COMPLEX`. O `/limites_ia` mostra chamadas observadas
+e períodos de espera, mas o saldo/limites da conta devem ser conferidos no painel
+da NVIDIA.
