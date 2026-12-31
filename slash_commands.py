@@ -487,10 +487,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         await interaction.followup.send(text[:1900], ephemeral=False)
 
     async def relacionamento(interaction: discord.Interaction):
-        """Comando disponível a qualquer membro; mostra apenas o próprio vínculo em privado."""
-        # Sem owner_only/checks: deve aparecer e funcionar para todos os membros
-        # no menu slash de cada bot. O conteúdo pessoal permanece efêmero.
-        await interaction.response.defer(ephemeral=True)
+        """Comando público: todos no canal podem ver o vínculo do autor com a personagem."""
+        # Sem owner_only/checks: qualquer membro pode executar e a resposta
+        # aparece publicamente no canal, visível para todos os participantes.
+        await interaction.response.defer(ephemeral=False)
         memory = _memory_for(character, ctx)
         user_id = str(interaction.user.id)
         try:
@@ -514,7 +514,7 @@ def _build_character_commands(character: str, ctx: dict) -> list:
                 description="Não consegui carregar o painel agora. Tente novamente daqui a pouco.",
                 color=discord.Color.orange(),
             )
-        await interaction.followup.send(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=embed, ephemeral=False)
 
     async def admin_relacionamento(interaction: discord.Interaction,
                                    membro: discord.Member):
@@ -1546,7 +1546,7 @@ def _profile_text(character: str, user_id: str, memory_module) -> str:
 DESCRIPTIONS = {
     "diario": "Mostra o diário privado da personagem",
     "humor": "O que a personagem está fazendo agora",
-    "relacionamento": "Mostra seu vínculo privado com a personagem, atributos e memórias marcantes",
+    "relacionamento": "Mostra no canal seu vínculo com a personagem, atributos e memórias marcantes",
     "admin_relacionamento": "[Dono] Abre o painel privado do vínculo de um membro com esta personagem",
     "consequencias": "O que ficou marcado na relação com você",
     "assuntos": "Assuntos que ficaram em aberto entre vocês",

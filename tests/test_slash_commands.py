@@ -515,7 +515,7 @@ PRIVATE_COMMANDS = {
     "cancelar_limpeza", "sem_mencoes", "aceitar_mencoes",
     "status_namoro", "nosso_resumo", "album", "apelido",
     "reconciliar", "preferencias_casal", "primeiras_vezes", "tempo_juntos",
-    "relacionamento", "admin_relacionamento", "rem", "ram", "ambas", "silencio",
+    "admin_relacionamento", "rem", "ram", "ambas", "silencio",
 }
 
 
@@ -528,6 +528,13 @@ def _command_bodies():
     for index in range(1, len(partes) - 1, 2):
         bodies[partes[index]] = partes[index + 1]
     return bodies
+
+
+def test_relacionamento_is_public_for_all_characters():
+    """O painel de vínculo do próprio usuário deve aparecer no canal para todos."""
+    body = _command_bodies()["relacionamento"]
+    assert "defer(ephemeral=False)" in body
+    assert "followup.send(embed=embed, ephemeral=False)" in body
 
 
 def test_public_commands_are_not_ephemeral():
