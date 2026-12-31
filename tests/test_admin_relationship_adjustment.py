@@ -24,21 +24,34 @@ class FakeMemory:
 
     def get_relationship(self, user_id):
         return self.rows.setdefault(str(user_id), {
-            "trust_score": 50, "affinity_score": 50, "irritation_score": 0
+            "trust_score": 50, "affinity_score": 50, "respect_score": 50,
+            "intimacy_score": 20, "irritation_score": 0, "admiration_score": 0,
         }).copy()
 
     def update_relationship(self, user_id, trust_delta=0, affinity_delta=0,
-                            irritation_delta=0, summary=None):
+                            irritation_delta=0, respect_delta=0,
+                            intimacy_delta=0, admiration_delta=0, summary=None):
         row = self.rows.setdefault(str(user_id), {
-            "trust_score": 50, "affinity_score": 50, "irritation_score": 0
+            "trust_score": 50, "affinity_score": 50, "respect_score": 50,
+            "intimacy_score": 20, "irritation_score": 0, "admiration_score": 0,
         })
+        defaults = {
+            "trust_score": 50, "affinity_score": 50, "respect_score": 50,
+            "intimacy_score": 20, "irritation_score": 0, "admiration_score": 0,
+        }
+        for field, default in defaults.items():
+            row.setdefault(field, default)
         for field, delta in (
             ("trust_score", trust_delta),
             ("affinity_score", affinity_delta),
+            ("respect_score", respect_delta),
+            ("intimacy_score", intimacy_delta),
             ("irritation_score", irritation_delta),
+            ("admiration_score", admiration_delta),
         ):
             row[field] = max(0, min(100, row[field] + int(delta)))
-        self.calls.append((str(user_id), trust_delta, affinity_delta, irritation_delta))
+        self.calls.append((str(user_id), trust_delta, affinity_delta, irritation_delta,
+                           respect_delta, intimacy_delta, admiration_delta))
         return row.copy()
 
 
@@ -112,6 +125,36 @@ class AdminRelationshipCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             self.rem.get_relationship("333333333333333")["trust_score"], 100
         )
+
+    async def test_owner_can_adjust_new_attributes_for_rem_and_ram(self):
+        target = SimpleNamespace(id=444444444444444, display_name="Membro")
+        cases = (
+            ("rem", "respeito", "respect_score", "respect_delta"),
+            ("rem", "intimidade", "intimacy_score", "intimacy_delta"),
+            ("rem", "admiracao", "admiration_score", "admiration_delta"),
+            ("ram", "respeito", "respect_score", "respect_delta"),
+            ("ram", "intimidade", "intimacy_score", "intimacy_delta"),
+            ("ram", "admiracao", "admiration_score", "admiration_delta"),
+        )
+        for character, attribute, score_field, _delta_field in cases:
+            msg = FakeMessage(
+                RELATIONSHIP_ADMIN_ID,
+                f"!admin_relacoes ajustar {target.id} {character} {attribute} +7",
+                [target],
+            )
+            handled = await handle_admin_relations_command(msg, self.rem, self.ram)
+            self.assertTrue(handled)
+            memory = self.rem if character == "rem" else self.ram
+            defaults = {
+                "respect_score": 50,
+                "intimacy_score": 20,
+                "admiration_score": 0,
+            }
+            expected = defaults[score_field] + 7
+            self.assertEqual(memory.get_relationship(str(target.id))[score_field], expected)
+            # Reset only the test fixture before the next independent case.
+            memory.rows[str(target.id)][score_field] = defaults[score_field]
+
 
 
 if __name__ == "__main__":

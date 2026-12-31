@@ -191,3 +191,8 @@ Para bancos já existentes, execute `migracao_v16.sql` e depois `migracao_v17.sq
 ## Migração v20 — relacionamento avançado
 
 Execute `migracao_v20_relacionamento_avancado.sql` no SQL Editor para adicionar os eixos respeito, intimidade e admiração às quatro personagens e permitir os novos tipos de memórias emocionais. A migração é aditiva; não apaga os dados existentes.
+
+
+## Migração v21 — observação passiva da Rem
+
+Execute `migracao_v21_observacao_passiva.sql` em projetos existentes antes do deploy da memória passiva. A migração cria somente a tabela nova `observed_conversations`, com índices e acesso para `service_role`. Ela não apaga, limpa, migra ou reescreve `conversation_history`, `user_memory`, memórias emocionais, consequências ou relacionamentos. Os registros observados são armazenados separadamente e sem política de expiração automática.

@@ -46,9 +46,14 @@ def is_admin_user(user) -> bool:
 
 _RELATIONSHIP_FIELDS = {
     "confianca": ("trust_score", "trust_delta", "Confiança"),
+    "confiança": ("trust_score", "trust_delta", "Confiança"),
     "afinidade": ("affinity_score", "affinity_delta", "Afinidade"),
+    "respeito": ("respect_score", "respect_delta", "Respeito"),
+    "intimidade": ("intimacy_score", "intimacy_delta", "Intimidade"),
     "irritacao": ("irritation_score", "irritation_delta", "Irritação"),
     "irritação": ("irritation_score", "irritation_delta", "Irritação"),
+    "admiracao": ("admiration_score", "admiration_delta", "Admiração"),
+    "admiração": ("admiration_score", "admiration_delta", "Admiração"),
 }
 
 
@@ -68,14 +73,16 @@ async def _handle_relationship_adjustment(message, content, rem_memory, ram_memo
 
     pattern = re.compile(
         r"^!admin_relacoes\s+ajustar\s+(<@!?\d{15,22}>|\d{15,22}|eu|self)\s+"
-        r"(rem|ram)\s+(confianca|confiança|afinidade|irritacao|irritação)\s+([+-]\d{1,3})$",
+        r"(rem|ram)\s+(confianca|confiança|afinidade|respeito|intimidade|"
+        r"irritacao|irritação|admiracao|admiração)\s+([+-]\d{1,3})$",
         re.IGNORECASE,
     )
     match = pattern.fullmatch(content)
     if not match:
         await message.reply(
             "Uso: `!admin_relacoes ajustar @membro rem confianca +20`\n"
-            "Personagem: `rem` ou `ram`. Atributo: `confianca`, `afinidade` ou `irritacao`. "
+            "Personagem: `rem` ou `ram`. Atributos: `confianca`, `afinidade`, `respeito`, "
+            "`intimidade`, `irritacao` ou `admiracao`. "
             "Use um valor com sinal, como `+15` ou `-10`. Também pode usar `eu` no lugar do membro.",
             mention_author=False,
             allowed_mentions=discord.AllowedMentions.none(),
@@ -167,7 +174,10 @@ async def handle_admin_relations_command(message, rem_memory, ram_memory):
                 f"**{label}**\n"
                 f"Confiança: `{row.get('trust_score', 50)}` · "
                 f"Afinidade: `{row.get('affinity_score', 50)}` · "
-                f"Irritação: `{row.get('irritation_score', 0)}`\n"
+                f"Respeito: `{row.get('respect_score', 50)}` · "
+                f"Intimidade: `{row.get('intimacy_score', 20)}` · "
+                f"Irritação: `{row.get('irritation_score', 0)}` · "
+                f"Admiração: `{row.get('admiration_score', 0)}`\n"
                 f"Interações: `{row.get('interaction_count', 0)}` · "
                 f"Nome salvo: `{str(row.get('display_name') or target_name)[:60]}`"
             )

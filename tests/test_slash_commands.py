@@ -611,3 +611,23 @@ def test_main_register_is_guarded_and_syncs_both_trees():
     trecho = texto[texto.index("async def on_ready"):]
     trecho = trecho[:trecho.index("print(\n        \"[INTENTS]")]
     assert "ram_command_tree.sync()" in trecho or "ram_command_tree" in trecho
+
+
+def test_admin_adjust_relationship_exposes_all_six_attributes():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "slash_commands.py").read_text(encoding="utf-8")
+    expected = {
+        'Choice(name="Confiança", value="trust")',
+        'Choice(name="Afinidade", value="affinity")',
+        'Choice(name="Respeito", value="respect")',
+        'Choice(name="Intimidade", value="intimacy")',
+        'Choice(name="Irritação", value="irritation")',
+        'Choice(name="Admiração", value="admiration")',
+    }
+    assert expected.issubset(set(line.strip() for line in source.splitlines()))
+    for field in ("trust_delta", "affinity_delta", "respect_delta",
+                  "intimacy_delta", "irritation_delta", "admiration_delta"):
+        assert f'"{field}"' in source
+    for field in ("trust_score", "affinity_score", "respect_score",
+                  "intimacy_score", "irritation_score", "admiration_score"):
+        assert f'"{field}"' in source

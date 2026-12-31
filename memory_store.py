@@ -89,6 +89,91 @@ class CharacterMemory:
         )
         return list(reversed(result.data or []))
 
+    def save_observed_conversation(
+        self, *, message_id, guild_id=None, channel_id, occurred_at,
+        participants, author_user_id, author_name, content,
+        interaction_kind="reply", reply_to_message_id=None,
+        reply_to_user_id=None, reply_to_name=None, reply_to_content=None,
+    ):
+        """Registra conversa pública em tabela nova, sem alterar memórias antigas.
+
+        Cada participante recebe uma linha identificada pela mensagem Discord.
+        O upsert serve apenas para evitar duplicação do mesmo evento; nenhum
+        registro anterior é apagado ou substituído por outro evento.
+        """
+        if self.character != "rem":
+            return 0
+        message_id = str(message_id or "").strip()
+        channel_id = str(channel_id or "").strip()
+        author_user_id = str(author_user_id or "").strip()
+        clean_content = str(content or "").strip()[:1200]
+        if not message_id or not channel_id or not author_user_id or not clean_content:
+            return 0
+        if interaction_kind not in {"reply", "mention"}:
+            raise ValueError("interaction_kind precisa ser 'reply' ou 'mention'.")
+
+        normalized = []
+        seen = set()
+        for item in participants or []:
+            if not isinstance(item, dict):
+                continue
+            uid = str(item.get("id") or "").strip()
+            if not uid or uid in seen:
+                continue
+            seen.add(uid)
+            normalized.append({
+                "id": uid,
+                "name": str(item.get("name") or "membro").strip()[:100] or "membro",
+            })
+        if author_user_id not in seen or len(normalized) < 2:
+            return 0
+
+        base = {
+            "character": "rem",
+            "guild_id": str(guild_id) if guild_id else None,
+            "channel_id": channel_id,
+            "message_id": message_id,
+            "interaction_kind": interaction_kind,
+            "occurred_at": str(occurred_at or self.now_iso()),
+            "participants": normalized,
+            "author_user_id": author_user_id,
+            "author_name": str(author_name or "membro")[:100],
+            "content": clean_content,
+            "reply_to_message_id": str(reply_to_message_id) if reply_to_message_id else None,
+            "reply_to_user_id": str(reply_to_user_id) if reply_to_user_id else None,
+            "reply_to_name": str(reply_to_name or "")[:100] or None,
+            "reply_to_content": str(reply_to_content or "")[:1200] or None,
+        }
+        rows = [{**base, "observed_user_id": item["id"]} for item in normalized]
+        self.client.table("observed_conversations").upsert(
+            rows,
+            on_conflict="character,observed_user_id,message_id",
+            ignore_duplicates=True,
+        ).execute()
+        return len(rows)
+
+    def get_observed_conversations(self, user_id, limit=8, days=180):
+        """Recupera observações públicas recentes apenas do membro solicitado."""
+        user_id = str(user_id or "").strip()
+        if self.character != "rem" or not user_id:
+            return []
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=max(1, min(int(days), 365)))).isoformat()
+        result = (
+            self.client.table("observed_conversations")
+            .select(
+                "observed_user_id, guild_id, channel_id, message_id, interaction_kind, "
+                "occurred_at, participants, author_user_id, author_name, content, "
+                "reply_to_message_id, reply_to_user_id, reply_to_name, reply_to_content"
+            )
+            .eq("character", "rem")
+            .eq("observed_user_id", user_id)
+            .gte("occurred_at", cutoff)
+            .order("occurred_at", desc=True)
+            .limit(max(1, min(int(limit), 12)))
+            .execute()
+        )
+        return result.data or []
+
     def clear_conversation_history(self, user_id):
         self.client.table(self.history_table).delete().eq(
             "user_id", str(user_id)

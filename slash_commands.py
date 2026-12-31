@@ -221,9 +221,47 @@ def relationship_report(rem_memory, ram_memory, target_id: str, target_name: str
             f"(`{target_id}`)\n\n" + "\n\n".join(blocks))
 
 
+def _relationship_attribute_block(relationship: dict | None) -> str:
+    """Renderiza os seis atributos em uma coluna larga e legível no Discord."""
+    row = relationship or {}
+    attributes = (
+        ("🛡️", "Confiança", "trust_score", 50, "Quanto confia em você"),
+        ("💙", "Afinidade", "affinity_score", 50, "Quanto gosta da convivência"),
+        ("🤝", "Respeito", "respect_score", 50, "Quanto valoriza suas atitudes e opiniões"),
+        ("🌿", "Intimidade", "intimacy_score", 20, "Conforto para conversar e compartilhar assuntos pessoais"),
+        ("🌧️", "Irritação", "irritation_score", 0, "Incômodo recente; pode diminuir com o tempo"),
+        ("✨", "Admiração", "admiration_score", 0, "Quanto valoriza suas qualidades e conquistas"),
+    )
+    lines = []
+    for emoji, title, key, default, explanation in attributes:
+        try:
+            raw = row.get(key, default)
+            value = max(0, min(100, int(raw if raw is not None else default)))
+        except (TypeError, ValueError):
+            value = default
+        filled = max(0, min(10, round(value / 10)))
+        # Os blocos █/░ são legíveis na fonte padrão do Discord; os símbolos
+        # ▰/▱ eram renderizados como caixinhas em alguns clientes.
+        bar = "█" * filled + "░" * (10 - filled)
+        lines.append(
+            f"{emoji} **{title}** · `{value}/100`  `{bar}`\n"
+            f"_{explanation}_"
+        )
+    return "\n\n".join(lines)
+
+
+def _memory_date_label(value) -> str:
+    try:
+        from datetime import datetime
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return stamp.strftime("%d/%m/%Y")
+    except (TypeError, ValueError):
+        return "data não registrada"
+
+
 def relationship_dashboard_embed(character: str, relationship: dict,
                                   memories=None, consequences=None):
-    """Painel privado de vínculo com seis eixos independentes e memórias marcantes."""
+    """Painel de vínculo compacto, organizado em seções de largura total."""
     import relationship_engine
 
     label = _label(character)
@@ -241,32 +279,21 @@ def relationship_dashboard_embed(character: str, relationship: dict,
     stage = relationship_engine.relationship_stage(
         row, memory_count=positive_memory_count
     )
+    interactions_count = max(0, int(row.get("interaction_count") or 0))
+    description = (
+        f"**{stage}**  ·  {interactions_count} interação(ões) registradas\n"
+        "O vínculo é construído por atitudes e acontecimentos; mensagens neutras não somam pontos."
+    )
     embed = discord.Embed(
-        title=f"Relacionamento com {label}",
-        description=(f"**{stage}**\n"
-                     "Cada atributo evolui separadamente; mensagens neutras não aumentam os valores."),
+        title=f"Vínculo com {label}",
+        description=description,
         color=discord.Color.from_rgb(142, 110, 190),
     )
-    attributes = (
-        ("Confiança", "trust_score", 50, "Quanto confia em você"),
-        ("Afinidade", "affinity_score", 50, "Quanto gosta da convivência"),
-        ("Respeito", "respect_score", 50, "Quanto valoriza suas atitudes e opiniões"),
-        ("Intimidade", "intimacy_score", 20, "Conforto para conversar e compartilhar assuntos pessoais"),
-        ("Irritação", "irritation_score", 0, "Incômodo recente; pode diminuir com o tempo"),
-        ("Admiração", "admiration_score", 0, "Quanto valoriza suas qualidades e conquistas"),
+    embed.add_field(
+        name="Como está a convivência",
+        value=_relationship_attribute_block(row),
+        inline=False,
     )
-    for title, key, default, explanation in attributes:
-        try:
-            value = max(0, min(100, int(row.get(key, default) if row.get(key) is not None else default)))
-        except (TypeError, ValueError):
-            value = default
-        filled = max(0, min(10, round(value / 10)))
-        bar = "▰" * filled + "▱" * (10 - filled)
-        embed.add_field(
-            name=f"{title} · {value}/100",
-            value=f"`{bar}`\n{explanation}",
-            inline=True,
-        )
 
     memory_lines = []
     kind_labels = {
@@ -277,21 +304,71 @@ def relationship_dashboard_embed(character: str, relationship: dict,
         "orgulho": "Conquista compartilhada", "ofensa": "Atrito",
         "brincadeira": "Brincadeira",
     }
-    for memory in memory_rows[:4]:
-        kind = kind_labels.get(str(memory.get("kind") or "").casefold(), "Lembrança")
-        summary = re.sub(r"\s+", " ", str(memory.get("summary") or "")).strip()[:150]
+    for item in memory_rows[:4]:
+        kind = kind_labels.get(str(item.get("kind") or "").casefold(), "Lembrança")
+        summary = re.sub(r"\s+", " ", str(item.get("summary") or "")).strip()[:135]
         if summary:
-            memory_lines.append(f"• **{kind}:** {summary}")
-    for item in consequence_rows[:2]:
-        text = re.sub(r"\s+", " ", str(item.get("consequence") or "")).strip()[:150]
-        if text:
-            memory_lines.append(f"• **Marca duradoura:** {text}")
+            date_label = _memory_date_label(item.get("created_at"))
+            memory_lines.append(f"• **{kind}** · `{date_label}`\n  {summary}")
     embed.add_field(
-        name="Memórias marcantes",
-        value="\n".join(memory_lines[:5]) if memory_lines else "Ainda não há memórias marcantes registradas.",
+        name="Lembranças que ficaram",
+        value="\n".join(memory_lines) if memory_lines else "Ainda não há lembranças marcantes registradas.",
         inline=False,
     )
-    embed.set_footer(text="Intimidade significa abertura e conforto para conversar, não proximidade física ou obrigação de compartilhar algo.")
+
+    consequence_lines = []
+    for item in consequence_rows[:3]:
+        text = re.sub(r"\s+", " ", str(item.get("consequence") or "")).strip()[:180]
+        if text:
+            consequence_lines.append(f"• {text}")
+    if consequence_lines:
+        embed.add_field(
+            name="O que ficou marcado",
+            value="\n".join(consequence_lines),
+            inline=False,
+        )
+
+    embed.set_footer(
+        text="Intimidade é conforto para conversar — não é proximidade física nem obrigação de compartilhar algo."
+    )
+    return embed
+
+
+def _profile_dashboard_embed(character: str, target, memory_module):
+    """Perfil legível do que a personagem lembra sobre um membro."""
+    user_id = str(target.id)
+    relationship = memory_module.get_relationship(user_id) or {}
+    memories = memory_module.get_emotional_memories_layered(
+        character, user_id, recent_days=365, recent_limit=5,
+        strong_limit=4, strong_min_intensity=3,
+    ) or []
+    consequences = memory_module.get_lasting_consequences(character, user_id, 4) or []
+    threads = memory_module.get_open_threads(character, user_id, 4) or []
+    user_memory = str(memory_module.get_user_memory(user_id) or "").strip()
+
+    embed = relationship_dashboard_embed(character, relationship, memories, consequences)
+    label = _label(character)
+    embed.title = f"O que {label} lembra"
+    embed.description = f"**Perfil de {discord.utils.escape_markdown(_display(target))}**\nResumo da convivência e dos assuntos que vocês compartilharam."
+    avatar = getattr(getattr(target, "display_avatar", None), "url", None)
+    embed.set_author(name=f"{_display(target)} · memória individual", icon_url=avatar)
+
+    if user_memory:
+        embed.add_field(
+            name="Memória pessoal",
+            value=user_memory[:950],
+            inline=False,
+        )
+    if threads:
+        thread_lines = []
+        for item in threads[:4]:
+            topic = re.sub(r"\s+", " ", str(item.get("topic") or "")).strip()[:150]
+            detail = re.sub(r"\s+", " ", str(item.get("detail") or "")).strip()[:170]
+            if topic:
+                thread_lines.append(f"• **{topic}**" + (f"\n  {detail}" if detail else ""))
+        if thread_lines:
+            embed.add_field(name="Assuntos em aberto", value="\n".join(thread_lines)[:1000], inline=False)
+    embed.set_footer(text="Informações registradas nas conversas; lembranças podem estar incompletas.")
     return embed
 
 
@@ -438,21 +515,18 @@ def _build_character_commands(character: str, ctx: dict) -> list:
     async def perfil(interaction: discord.Interaction, membro: discord.Member | None = None):
         await interaction.response.defer(ephemeral=False)
         target = membro or interaction.user
-        from admin_memory_panel import _user_display, _apply_avatar
         try:
-            text = await asyncio.to_thread(
-                _profile_text, character, str(target.id), _memory_for(character, ctx)
+            embed = await asyncio.to_thread(
+                _profile_dashboard_embed, character, target, _memory_for(character, ctx)
             )
         except Exception as error:
-            print(f"[SLASH] perfil {character}: {type(error).__name__}")
-            text = "Não consegui montar o perfil agora."
-        embed = discord.Embed(
-            title=f"O que a {label} lembra",
-            description=text[:3800],
-            color=discord.Color.from_rgb(142, 110, 190),
-        )
-        embed.set_author(name=_user_display(target, str(target.id))[:250])
-        _apply_avatar(embed, target)
+            print(f"[SLASH] perfil {character}: {type(error).__name__}: {str(error)[:160]}")
+            embed = discord.Embed(
+                title=f"O que {label} lembra",
+                description="Não consegui montar o perfil agora. Verifique os logs e tente novamente.",
+                color=discord.Color.orange(),
+            )
+            embed.set_author(name=_display(target))
         await interaction.followup.send(embed=embed, ephemeral=False)
 
     async def diario(interaction: discord.Interaction):
@@ -506,7 +580,11 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             embed = relationship_dashboard_embed(
                 character, relationship, memories, consequences
             )
-            embed.set_author(name=f"{interaction.user.display_name} · vínculo individual")
+            avatar = getattr(getattr(interaction.user, "display_avatar", None), "url", None)
+            embed.set_author(
+                name=f"{interaction.user.display_name} · vínculo individual",
+                icon_url=avatar,
+            )
         except Exception as error:
             print(f"[SLASH] relacionamento {character}: {type(error).__name__}: {str(error)[:160]}")
             embed = discord.Embed(
@@ -1687,7 +1765,7 @@ def register_admin_commands(tree: discord.app_commands.CommandTree, ctx: dict) -
         return decorator
 
     @tree.command(name="admin_ajustar_relacao",
-                  description="[Dono] Soma um valor a confiança, afinidade ou irritação")
+                  description="[Dono] Ajusta um dos seis atributos do relacionamento")
     @owner_only()
     @discord.app_commands.describe(
         personagem="Qual personagem",
@@ -1705,7 +1783,10 @@ def register_admin_commands(tree: discord.app_commands.CommandTree, ctx: dict) -
         atributo=[
             discord.app_commands.Choice(name="Confiança", value="trust"),
             discord.app_commands.Choice(name="Afinidade", value="affinity"),
+            discord.app_commands.Choice(name="Respeito", value="respect"),
+            discord.app_commands.Choice(name="Intimidade", value="intimacy"),
             discord.app_commands.Choice(name="Irritação", value="irritation"),
+            discord.app_commands.Choice(name="Admiração", value="admiration"),
         ],
     )
     async def admin_ajustar_relacao(interaction: discord.Interaction,
@@ -1720,16 +1801,24 @@ def register_admin_commands(tree: discord.app_commands.CommandTree, ctx: dict) -
                 f"A {_label(personagem.value)} não está ativa.", ephemeral=True
             )
             return
-        field = {"trust": "trust_delta", "affinity": "affinity_delta",
-                 "irritation": "irritation_delta"}[atributo.value]
+        adjustment_fields = {
+            "trust": ("trust_delta", "trust_score"),
+            "affinity": ("affinity_delta", "affinity_score"),
+            "respect": ("respect_delta", "respect_score"),
+            "intimacy": ("intimacy_delta", "intimacy_score"),
+            "irritation": ("irritation_delta", "irritation_score"),
+            "admiration": ("admiration_delta", "admiration_score"),
+        }
+        delta_field, score_field = adjustment_fields[atributo.value]
         try:
+            before_row = await asyncio.to_thread(memory.get_relationship, str(membro.id))
+            before = int(before_row.get(score_field, 0) or 0)
             updated = await asyncio.to_thread(
-                memory.update_relationship, str(membro.id), **{field: int(valor)}
+                memory.update_relationship, str(membro.id), **{delta_field: int(valor)}
             )
-            score = {"trust": "trust_score", "affinity": "affinity_score",
-                     "irritation": "irritation_score"}[atributo.value]
+            after = int(updated.get(score_field, before) or 0)
             text = (f"**{_label(personagem.value)}** → **{_display(membro)}**\n"
-                    f"{atributo.name}: `{updated.get(score)}` ({valor:+d})")
+                    f"{atributo.name}: `{before}` → `{after}` ({after - before:+d})")
         except Exception as error:
             print(f"[SLASH] admin_ajustar_relacao: {type(error).__name__}")
             text = "Não consegui salvar o ajuste agora."

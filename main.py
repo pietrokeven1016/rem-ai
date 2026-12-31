@@ -1562,6 +1562,26 @@ A figurinha pensativa deve ser usada somente em reflexão, dúvida ou ponderaç�
         )
         print(f"[CONTEXTO] Rem: {len(related)} trecho(s) antigo(s) relacionados recuperados.")
 
+
+    # Lembranças de conversas públicas nas quais a Rem não participou diretamente.
+    # Ficam em tabela separada e são recuperadas somente para o membro envolvido.
+    try:
+        from passive_observation import format_observed_conversations
+        observed_rows = memory.get_observed_conversations(user_id, limit=8, days=180)
+        observed_context = format_observed_conversations(observed_rows, limit=8)
+        if observed_context:
+            system_prompt += (
+                "\n\nCONVERSAS PÚBLICAS QUE REM OBSERVOU (memória atribuída e datada):\n"
+                + observed_context
+                + "\nUse estes trechos somente quando forem relevantes. Preserve quem disse cada coisa e a data. "
+                  "São mensagens públicas entre membros, não conversas privadas com Rem. "
+                  "Não trate relatos como fatos verificados, não invente continuações e, se perguntarem, "
+                  "diga que viu/comentaram no canal em vez de fingir que participou da conversa."
+            )
+            print(f"[MEMÓRIA] Rem: {len(observed_rows)} observação(ões) pública(s) recuperada(s) para {user_id}.")
+    except Exception as error:
+        print(f"[MEMÓRIA] Rem: falha ao recuperar observações públicas: {type(error).__name__}: {str(error)[:150]}")
+
     speaker_label = str(person_name or "membro").strip()[:80]
     user_prompt = (
         f"AUTOR DESTA MENSAGEM ATUAL: {speaker_label} (use SOMENTE este nome se for chamar a pessoa; "
@@ -2151,6 +2171,13 @@ async def on_ready():
     print("Comandos de limpeza e preferências de menções habilitados.")
     print("Chamadas pelo nome e conversas espontâneas entre as irmãs habilitadas.")
     print("Sistema de conversas espontâneas entre Rem e Ram iniciado.")
+    from passive_observation import backfill_recent_public_conversations
+    start_background_task(
+        "rem_observation_backfill",
+        backfill_recent_public_conversations(
+            bot, CHANNEL_NAME, memory, days=2, limit=300
+        ),
+    )
 
     if last_activity_at is None:
         last_activity_at = asyncio.get_running_loop().time()

@@ -5,6 +5,7 @@ import discord
 from routing import get_active_character, is_calling_rem_by_name
 from hard_timeout import run_with_hard_timeout
 import romance_proposal
+from passive_observation import observe_member_conversation
 
 
 async def _send_character_reply(message, content):
@@ -110,6 +111,18 @@ async def handle_rem_message(message, ctx):
             print(f"[ROTEAMENTO] Rem ignorou mensagem dirigida a Ram: {message.content[:100]!r}.")
             return
         if await ctx["is_reply_to_another_user"](message):
+            # Registra a conversa pública para os participantes, mas não responde.
+            try:
+                saved = await observe_member_conversation(
+                    message, ctx["memory"], interaction_kind="reply"
+                )
+                if saved:
+                    print(f"[OBSERVAÇÃO] Rem: conversa entre membros registrada para {saved} participante(s).")
+            except Exception as observation_error:
+                print(
+                    "[OBSERVAÇÃO] Rem: falha ao registrar resposta entre membros: "
+                    f"{type(observation_error).__name__}: {str(observation_error)[:180]}"
+                )
             return
         mentioned_rem = bool(ctx["bot"].user and ctx["bot"].user in message.mentions)
         called_rem = is_calling_rem_by_name(message.content)
@@ -128,6 +141,17 @@ async def handle_rem_message(message, ctx):
         )
         if mentions_other and not (mentioned_rem or called_rem or replied_rem):
             print(f"[ROTEAMENTO] Rem ignorou mensagem que menciona outro membro: {message.content[:100]!r}.")
+            try:
+                saved = await observe_member_conversation(
+                    message, ctx["memory"], interaction_kind="mention"
+                )
+                if saved:
+                    print(f"[OBSERVAÇÃO] Rem: conversa por menção registrada para {saved} participante(s).")
+            except Exception as observation_error:
+                print(
+                    "[OBSERVAÇÃO] Rem: falha ao registrar menção entre membros: "
+                    f"{type(observation_error).__name__}: {str(observation_error)[:180]}"
+                )
             return
         active_mode = get_active_character(channel_id, user_id)
         if active_mode in {"ram", "nenhuma"} and not (mentioned_rem or called_rem or replied_rem):

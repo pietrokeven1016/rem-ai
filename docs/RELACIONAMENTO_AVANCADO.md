@@ -25,10 +25,19 @@ O estágio é calculado a partir dos atributos e de memórias positivas relevant
 
 ## Comando `/relacionamento`
 
-Cada bot de personagem oferece `/relacionamento` a todos os membros do servidor: o comando aparece no menu slash de Rem, Ram, Echidna e Shaula sem exigir permissão administrativa. A resposta é privada/efêmera e mostra somente o vínculo de quem executou o comando: estágio, seis atributos em escala visual e algumas memórias marcantes/consequências. O comando público antigo `/relacao` foi removido. O proprietário também pode usar `/admin_relacionamento <membro>` em cada bot para abrir o mesmo painel visual daquele membro, em resposta privada.
+Cada bot de personagem oferece `/relacionamento` a todos os membros do servidor: o comando aparece no menu slash de Rem, Ram, Echidna e Shaula sem exigir permissão administrativa. A resposta aparece publicamente no canal e mostra o vínculo de quem executou o comando: estágio, seis atributos em escala visual e algumas memórias marcantes/consequências. O proprietário também pode usar `/admin_relacionamento <membro>` em cada bot para abrir o mesmo painel visual daquele membro, em resposta privada. O comando público antigo `/relacao` foi removido. O proprietário também pode usar `/admin_relacionamento <membro>` em cada bot para abrir o mesmo painel visual daquele membro, em resposta privada.
 
 ## Migração obrigatória no Supabase
 
 Antes de atualizar o bot, abra o SQL Editor do Supabase e execute uma única vez o arquivo `supabase/migracao_v20_relacionamento_avancado.sql`. A migração é aditiva e idempotente: acrescenta as três colunas novas (respeito, intimidade e admiração) às quatro tabelas de relacionamento e atualiza os tipos de memória aceitos, sem apagar linhas existentes.
 
 Depois da migração, faça o deploy normal. Em uma instalação nova, execute `schema.sql` e as migrações necessárias para habilitar as personagens (incluindo v10 para Echidna e v18 para Shaula) e, ao final, execute também a v20 para acrescentar os três eixos às tabelas de relacionamento criadas por essas migrações. O `schema.sql` já inclui os novos campos de Rem e Ram.
+
+
+## Ajuste administrativo dos seis atributos
+
+O comando `/admin_ajustar_relacao` permite ao proprietário ajustar Confiança (`trust`), Afinidade (`affinity`), Respeito (`respect`), Intimidade (`intimacy`), Irritação (`irritation`) e Admiração (`admiration`) para Rem, Ram, Echidna ou Shaula. O valor informado é um delta com sinal (por exemplo `+5` ou `-3`); o armazenamento mantém cada eixo entre 0 e 100 e o retorno informa o valor anterior e o novo.
+
+## Memória passiva de conversas públicas
+
+A Rem registra respostas entre membros e menções direcionadas a outros membros no canal configurado, sem intervir na conversa. Os registros têm IDs individuais por participante, autoria e horário, e são recuperados apenas para participantes da conversa. Na primeira inicialização, o backfill consulta até 300 mensagens dos últimos dois dias do canal configurado, desde que o bot tenha permissão para ler o histórico. A migração `supabase/migracao_v21_observacao_passiva.sql` cria a tabela separada `observed_conversations`; não altera nem apaga as memórias históricas existentes.

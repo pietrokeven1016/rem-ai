@@ -58,6 +58,7 @@ O esquema agora está versionado na pasta `supabase/`:
 | Arquivo | Quando usar |
 |---|---|
 | `supabase/schema.sql` | Projeto novo, do zero: cria as 12 tabelas, a view, os triggers e a segurança. |
+| `supabase/migracao_v21_observacao_passiva.sql` | Memória passiva: registra respostas/menções públicas entre membros sem a Rem responder; tabela nova, sem apagar memórias antigas. |
 | `supabase/migracao_v7.sql` | Projeto já existente: aditivo, cria promessas e diários, garante colunas e restrições 0–100. Não apaga nada. |
 | `supabase/seguranca_opcional.sql` | Opcional, para bancos antigos: revoga `anon`/`authenticated` de tudo. |
 
@@ -149,7 +150,7 @@ descrições. Ficam privados também os que mexem em configuração ou apagam da
 | Comando | O que faz |
 |---|---|
 | `/admin_painel` | Abre o painel privado de memórias de Rem e Ram |
-| `/admin_ajustar_relacao` | Soma um valor a confiança, afinidade ou irritação |
+| `/admin_ajustar_relacao` | Ajusta confiança, afinidade, respeito, intimidade, irritação ou admiração |
 | `/admin_relacionamento <membro>` | No bot de cada personagem, abre o mesmo painel visual de `/relacionamento` para o membro escolhido |
 | `/admin_esquecer_membro` | Apaga tudo o que as personagens sabem de um membro |
 | `/admin_status` | Latência, acerto do cache e linhas de memória |
@@ -285,3 +286,8 @@ da NVIDIA.
 ## Relacionamento avançado
 
 A evolução por atributos independentes, memórias emocionais, reações de retorno e o comando privado `/relacionamento` estão descritos em [`docs/RELACIONAMENTO_AVANCADO.md`](docs/RELACIONAMENTO_AVANCADO.md). Antes do deploy, execute `supabase/migracao_v20_relacionamento_avancado.sql` no SQL Editor do Supabase. Em uma instalação nova, rode primeiro o schema base e as migrações necessárias das personagens (v10/Echidna e v18/Shaula), depois a v20.
+
+
+### Memória passiva de conversas públicas da Rem
+
+A Rem registra, sem responder, mensagens que sejam respostas a outro membro ou menções direcionadas a outros membros no canal configurado. Cada observação é associada aos IDs dos participantes e recuperada separadamente para a pessoa correspondente. Mensagens de bots/webhooks, comandos e textos que aparentem conter credenciais/dados altamente sensíveis são ignorados. Para ativar em banco existente, execute `supabase/migracao_v21_observacao_passiva.sql`. A migração é aditiva e não modifica as memórias armazenadas anteriormente.
