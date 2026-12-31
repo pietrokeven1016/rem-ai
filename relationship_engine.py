@@ -67,6 +67,13 @@ _THIRD_PARTY_PATTERNS = (
 )
 
 def _contains_kindness(text: str) -> bool:
+    text = re.sub(r"\bvc\b", "voce", text)
+    if re.search(
+        r"(?<!nao )\b(?:te amo|amo voce|te adoro|adoro voce|senti (?:sua|tua) falta|"
+        r"gosto (?:muito )?de voce|voce e (?:muito )?(?:fofa|fofo|linda|lindo))\b",
+        text,
+    ):
+        return True
     if any(cue in text for cue in _KINDNESS_CUES):
         return True
     return bool(re.search(

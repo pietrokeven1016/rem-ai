@@ -43,10 +43,13 @@ ACCEPT_TRUST = 40
 SHAULA_ACCEPT_INTEREST = 35
 ACCEPT_AFFINITY = 45
 MAX_IRRITATION = 35       # acima disso ela recusa por mágoa
-# Ritmo do interesse. Com 50 mensagens por dia sem irritar, o teto de 6 pontos
-# leva a 30 (Rem, Ram, Echidna) em 5 dias e a 35 (Shaula) em 6 dias.
-INTEREST_DAILY_CAP = 6
+# Ritmo do interesse, sem teto. Com 50 mensagens por dia: cerca de 5 dias para
+# 30 (Rem, Ram, Echidna) e 5 a 6 para 35 (Shaula). Perto de 1000 no mesmo dia
+# já basta para conquistar.
 INTEREST_MESSAGE_STEP = 10
+INTEREST_FAST_MESSAGES = 50
+INTEREST_SLOW_STEP = 30
+INTEREST_MIN_INTERVAL = 5
 INTEREST_BONUS_MAX_IRRITATION = 20
 USER_SURPRISE_INTEREST = 2
 USER_SURPRISE_INTEREST_HOURS = 24
@@ -567,28 +570,36 @@ def _maybe_auto_excuse_absence(character, user_id, user_message, row, now) -> bo
 _LAST_COMPETITION_AT: dict[str, datetime] = {}
 
 
-def _interest_changes(row, relationship, today: str) -> dict:
-    """Interesse ganho com esta mensagem.
+def _interest_changes(row, relationship, today: str, now=None) -> dict:
+    """Interesse ganho com esta mensagem, sem teto diário.
 
     A primeira conversa do dia aplica `interest_delta`; depois, +1 a cada
-    INTEREST_MESSAGE_STEP mensagens, até INTEREST_DAILY_CAP pontos no dia.
+    10 mensagens até a 50ª e, a partir daí, +1 a cada 30. Mensagens com menos
+    de 5 segundos de diferença contam como uma.
     """
+    stamp = (now or _now()).timestamp()
     habits = dict(row.get("habits") or {})
     counter = dict(habits.get("interest_today") or {})
     if counter.get("day") != today:
-        counter = {"day": today, "messages": 0, "gained": 0}
+        counter = {"day": today, "messages": 0}
+    first_of_day = str(row.get("last_interest_day") or "")[:10] != today
+    last = counter.get("at")
+    if not first_of_day and last is not None and stamp - last < INTEREST_MIN_INTERVAL:
+        return {}
+    counter["at"] = stamp
     counter["messages"] += 1
+    n = counter["messages"]
     interest = int(row.get("interest") or 0)
+    delta = interest_delta(relationship) if first_of_day else 0
+    step_reached = not (n % INTEREST_MESSAGE_STEP if n <= INTEREST_FAST_MESSAGES
+                        else (n - INTEREST_FAST_MESSAGES) % INTEREST_SLOW_STEP)
+    if step_reached and _score(relationship, "irritation_score", 0) < INTEREST_BONUS_MAX_IRRITATION:
+        delta += 1
     changes = {}
-    if str(row.get("last_interest_day") or "")[:10] != today:
-        delta = interest_delta(relationship)
-        changes = {"interest": _clamp(interest + delta), "last_interest_day": today}
-        counter["gained"] = max(0, delta)
-    elif (counter["messages"] % INTEREST_MESSAGE_STEP == 0
-          and counter["gained"] < INTEREST_DAILY_CAP
-          and _score(relationship, "irritation_score", 0) < INTEREST_BONUS_MAX_IRRITATION):
-        changes = {"interest": _clamp(interest + 1)}
-        counter["gained"] += 1
+    if first_of_day:
+        changes["last_interest_day"] = today
+    if delta:
+        changes["interest"] = _clamp(interest + delta)
     habits["interest_today"] = counter
     changes["habits"] = habits
     return changes
@@ -610,7 +621,7 @@ def register_interaction(character, user_id, user_name, relationship, now=None, 
             changes.update({"absence_reaction_pending": True, "days_absent_on_return": days_absent})
         if user_name and user_name != row.get("user_name"):
             changes["user_name"] = str(user_name)[:100]
-        changes.update(_interest_changes(row, relationship, today))
+        changes.update(_interest_changes(row, relationship, today, now))
         row.update(changes)
         if row.get("status") == "dating":
             _maybe_schedule_surprise(row, now)

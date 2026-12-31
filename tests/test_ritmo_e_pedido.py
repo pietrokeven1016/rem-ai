@@ -25,7 +25,7 @@ def _days_to_reach(character, need, per_day):
             romance.register_interaction(
                 character, "7", "Ana",
                 {"trust_score": trust, "affinity_score": affinity, "irritation_score": 0},
-                NOW + timedelta(days=day, seconds=i))
+                NOW + timedelta(days=day, seconds=i * 30))
         day += 1
         assert day < 40
     return day
@@ -38,16 +38,16 @@ def test_ritmo_com_50_mensagens(db, character, need, low, high):
     assert low <= _days_to_reach(character, need, 50) <= high
 
 
-def test_teto_diario(db):
-    for i in range(300):
-        romance.register_interaction("rem", "7", "Ana", FRIEND, NOW + timedelta(seconds=i))
-    assert romance.get_row("rem", "7")["interest"] == romance.INTEREST_DAILY_CAP
+def test_sem_teto_diario(db):
+    for i in range(1000):
+        romance.register_interaction("rem", "7", "Ana", FRIEND, NOW + timedelta(seconds=i * 30))
+    assert romance.get_row("rem", "7")["interest"] >= 35
 
 
 def test_irritada_nao_ganha_bonus(db):
     angry = {"trust_score": 60, "affinity_score": 70, "irritation_score": 22}
     for i in range(50):
-        romance.register_interaction("rem", "7", "Ana", angry, NOW + timedelta(seconds=i))
+        romance.register_interaction("rem", "7", "Ana", angry, NOW + timedelta(seconds=i * 30))
     # só o ganho da primeira conversa do dia, sem o bônus por mensagens
     assert romance.get_row("rem", "7")["interest"] == 2
 

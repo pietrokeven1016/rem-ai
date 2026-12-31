@@ -497,7 +497,15 @@ def _apply_relationship_event(
     if event in {"neutral", "playful_tease"}:
         if event == "playful_tease":
             print(f"[RELAÇÃO] {character}: provocação amistosa; relação preservada.")
-        return relationship
+            return relationship
+        return _apply_convivial_affinity_gain(character, user_id, relationship, memory_module)
+
+    if event not in {"insult", "disappointment"}:
+        key = (str(character).casefold(), str(user_id), event)
+        last = _LAST_EVENT_AT.get(key)
+        if last is not None and time.monotonic() - last < EVENT_REPEAT_COOLDOWN:
+            return _apply_convivial_affinity_gain(character, user_id, relationship, memory_module)
+        _LAST_EVENT_AT[key] = time.monotonic()
 
     attribute_deltas = relationship_attribute_deltas(
         event, event_data.get("severity", 1)
@@ -528,19 +536,56 @@ def _apply_relationship_event(
         f"respeito={updated.get('respect_score')}; conforto={updated.get('intimacy_score')}; "
         f"admiração={updated.get('admiration_score')}; irritação={updated.get('irritation_score')}."
     )
+    if event not in {"insult", "disappointment"}:
+        return _apply_convivial_affinity_gain(character, user_id, updated, memory_module)
     return updated
 
 
-_DAILY_CONVIVIAL_GAIN: dict[tuple[str, str], tuple[str, int]] = {}
+_CONVIVIAL_STATE: dict[tuple[str, str], dict] = {}
+_LAST_EVENT_AT: dict[tuple[str, str, str], float] = {}
+
+CONVIVIAL_MIN_INTERVAL = 5       # segundos; mensagens mais rápidas não contam
+EVENT_REPEAT_COOLDOWN = 3600     # o mesmo gesto positivo vale uma vez por hora
 
 
 def _apply_convivial_affinity_gain(character, user_id, relationship, memory_module):
-    """Compatibilidade com chamadas antigas: mensagens neutras não alteram scores.
+    """Ganho por convivência, sem teto e com rendimento menor após 50 mensagens.
 
-    O contador de convivência continua sendo atualizado por register_interaction.
-    Os seis eixos só mudam quando existe um sinal claro e relevante no conteúdo.
+    +1 de afinidade a cada 10 mensagens (até a 50ª do dia) e depois a cada 30.
+    Os outros atributos sobem junto, em proporção.
     """
-    return None
+    try:
+        if int((relationship or {}).get("irritation_score") or 0) >= 12:
+            return relationship
+        key = (str(character).casefold(), str(user_id))
+        today = datetime.now().date().isoformat()
+        now = time.monotonic()
+        state = _CONVIVIAL_STATE.setdefault(
+            key, {"day": today, "messages": 0, "gains": 0, "at": None})
+        if state["day"] != today:
+            state.update(day=today, messages=0)
+        if state["at"] is not None and now - state["at"] < CONVIVIAL_MIN_INTERVAL:
+            return relationship
+        state["at"] = now
+        state["messages"] += 1
+        n = state["messages"]
+        if (n % 10 if n <= 50 else (n - 50) % 30):
+            return relationship
+        state["gains"] += 1
+        g = state["gains"]
+        updated = memory_module.update_relationship(
+            user_id,
+            affinity_delta=1,
+            intimacy_delta=int(g % 2 == 0),
+            respect_delta=int(g % 2 == 1),
+            trust_delta=int(g % 3 == 0),
+            admiration_delta=int(g % 5 == 0),
+        )
+        print(f"[RELAÇÃO] {character}: ganho por convivência ({n} mensagens hoje).")
+        return updated
+    except Exception as error:
+        print(f"[RELAÇÃO] {character}: falha no ganho por convivência: {type(error).__name__}")
+        return relationship
 
 
 def update_relationship_from_message(user_id, content, assume_directed=False):
