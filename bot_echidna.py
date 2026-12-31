@@ -5,25 +5,31 @@ de texto exclusivo (`ECHIDNA_CHANNEL_NAME`) e não puxa conversa sozinha — que
 quer falar com ela vai até o Castelo dos Sonhos.
 """
 import asyncio
+import functools
 import time
 import discord
 
 import echidna_lore
 
 
-async def _send_character_reply(message, content):
+async def _send_character_reply(message, content="", **kwargs):
     allowed = discord.AllowedMentions(
         users=False, roles=False, everyone=False, replied_user=True
     )
+    send_kwargs = dict(kwargs)
+    if content:
+        send_kwargs["content"] = content
     try:
-        await message.reply(content, mention_author=True, allowed_mentions=allowed)
+        await message.reply(
+            mention_author=True, allowed_mentions=allowed, **send_kwargs
+        )
     except discord.HTTPException as error:
         # A mensagem original pode ter sido apagada enquanto a IA gerava.
         if getattr(error, "code", None) != 50035:
             raise
         print("[DISCORD] Echidna: mensagem original indisponível; enviando sem referência.")
         await message.channel.send(
-            content, allowed_mentions=discord.AllowedMentions.none()
+            allowed_mentions=discord.AllowedMentions.none(), **send_kwargs
         )
 
 
@@ -166,6 +172,29 @@ def _check_quiz_answer(ctx, user_id, conteudo):
     return "\n".join(partes)
 
 
+def _check_trial_answer(user_id, conteudo):
+    """Avalia uma resposta digitada para a etapa ativa das Provações.
+
+    Só age quando o jogador é autorizado, tem provação em andamento e está
+    em uma etapa de resposta por texto (F2 usa botões A–E).
+    """
+    import provas_acesso
+    import provas_conteudo
+    import provas_engine
+    import provas_memoria
+
+    if not provas_acesso.is_allowed(user_id):
+        return None
+    if not provas_memoria.has_progress(user_id):
+        return None
+    etapa = provas_engine.current_stage(user_id)
+    if not etapa or provas_conteudo.has_sequence(etapa):
+        return None
+    if not str(conteudo or "").strip():
+        return None
+    return provas_engine.submit_answer(user_id, conteudo)
+
+
 def _after_reply(ctx, user_id, message, answer):
     """O que fica registrado depois de cada resposta.
 
@@ -255,9 +284,52 @@ def _nome_de_tratamento(user_id, fallback: str) -> str:
         return fallback
 
 
+async def _handle_dm_trial_message(message):
+    """Processa respostas das Provações enviadas no privado (DM) da Echidna."""
+    if not str(message.content or "").strip():
+        return
+    user_id = str(message.author.id)
+    try:
+        trial_result = await asyncio.to_thread(
+            _check_trial_answer, user_id, message.content
+        )
+    except Exception as error:
+        print("[PROVAÇÃO] Echidna (PV): falha ao avaliar:", type(error).__name__)
+        return
+
+    if not trial_result:
+        return
+
+    import provas_view
+
+    kind = trial_result.get("kind")
+    texto = str(trial_result.get("text") or "")[:1900]
+    if kind == "modal":
+        await _send_character_reply(
+            message,
+            texto,
+            embed=provas_view.modal_embed(),
+            view=provas_view.BotaoInserirResposta(
+                trial_result.get("stage") or "F1", user_id
+            ),
+        )
+    elif kind in ("avancou", "final"):
+        await provas_view.send_stage_prompt(
+            functools.partial(_send_character_reply, message),
+            user_id,
+            intro_text=texto,
+        )
+    else:
+        await _send_character_reply(message, texto)
+    print(f"[PROVAÇÃO] Echidna (PV): etapa avaliada (kind={kind}).")
+
+
 async def handle_echidna_message(message, ctx):
     if message.author.bot:
         print("[MENSAGEM IGNORADA] Echidna: mensagem enviada por bot/webhook.")
+        return
+    if isinstance(message.channel, discord.DMChannel):
+        await _handle_dm_trial_message(message)
         return
     if not isinstance(message.channel, discord.TextChannel):
         print("[MENSAGEM IGNORADA] Echidna: tipo de canal não suportado.")

@@ -137,6 +137,14 @@ def submit_answer(user_id, resposta, chooser=None):
     if conteudo.has_modal(etapa):
         return _submit_with_modal(user_id, etapa, resposta, chooser)
 
+    # F2 é resolvida pelos botões da constelação, não por texto digitado.
+    if conteudo.has_sequence(etapa):
+        return {
+            "kind": "sequencia",
+            "stage": etapa,
+            "text": "As estrelas da constelação respondem ao toque, não à voz. Use os botões A–E.",
+        }
+
     certo = validacao.check_answer(etapa, resposta)
     memoria.record_attempt(user_id, etapa, resposta, certo, kind="text")
     if not certo:
