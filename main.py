@@ -190,7 +190,8 @@ def _register_slash_commands():
         slash.register_trial_commands(echidna_command_tree, shared)
     if SHAULA_DISCORD_TOKEN:
         slash.register_character_commands(shaula_command_tree, "shaula", shared)
-    # Administração na mesma árvore da Rem: um cliente só aceita uma árvore.
+    # Comandos administrativos gerais ficam na árvore da Rem. O painel
+    # /admin_relacionamento é registrado em cada árvore de personagem.
     slash.register_admin_commands(rem_command_tree, shared)
     ai_limits.register_command(rem_command_tree)
     _slash_commands_registered = True

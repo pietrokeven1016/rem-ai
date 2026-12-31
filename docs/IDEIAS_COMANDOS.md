@@ -33,15 +33,10 @@ status de perfil.
 
 ---
 
-### `/relacao [membro]`
-Versão pública e leve do `/perfil`: mostra só a **faixa** da relação, não os
-números.
-
-> *"Rem e Ana: próximas."* · *"Ram e Lucas: desgastadas."*
-
-**Por que diverte:** dá para ver a amizade crescendo sem expor pontuação.
-**Precisa:** nada. `relationship_band()` já existe.
-**Cuidado:** só a faixa, nunca os números — os números são do `/admin_relacoes`.
+### `/relacionamento` e `/admin_relacionamento`
+O `/relacionamento` mostra ao próprio membro o painel privado completo. O
+`/admin_relacionamento <membro>` oferece o mesmo visual para o proprietário, dentro
+do bot de cada personagem. O antigo `/relacao` público foi removido.
 
 ---
 

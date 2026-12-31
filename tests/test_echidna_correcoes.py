@@ -190,3 +190,21 @@ def test_witch_consult_marks_both_cooldowns():
     bloco = fonte[inicio:fonte.index("async def reler_carta", inicio)]
     assert 'mark_command_used, user_id, comando, character' in bloco
     assert 'mark_command_used, user_id, "conselho", character' in bloco
+
+
+def test_echidna_has_a_casual_conversation_mode_and_occasional_depth():
+    import character_voice
+    prompt = character_voice.character_personality("echidna").casefold()
+    assert "conversas cotidianas" in prompt
+    assert "não transforme" in prompt
+    assert "ocasional" in prompt
+
+
+def test_echidna_silence_command_and_message_guard_exist():
+    import inspect
+    import bot_echidna
+    import slash_commands
+    assert "silencio" in slash_commands._build_character_commands("echidna", {})
+    source = inspect.getsource(bot_echidna.handle_echidna_message)
+    assert "get_active_character" in source
+    assert "mentioned_directly" in source

@@ -486,30 +486,10 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             text = f"Não consegui consultar o estado da {label} agora."
         await interaction.followup.send(text[:1900], ephemeral=False)
 
-    async def relacao(interaction: discord.Interaction, membro: discord.Member | None = None):
-        await interaction.response.defer(ephemeral=False)
-        target = membro or interaction.user
-        try:
-            import relationship_engine
-            memory = _memory_for(character, ctx)
-            relationship = await asyncio.to_thread(memory.get_relationship, str(target.id))
-            band = relationship_engine.relationship_band(relationship)
-            name = getattr(target, "display_name", str(target.id))
-            # Qualquer membro pode consultar qualquer membro: a faixa é
-            # pública. Os números continuam só em /admin_relacoes.
-            viewer = None
-            if target.id != interaction.user.id:
-                viewer = interaction.user.display_name
-            text = interactions.relationship_public(
-                character, relationship, band, name, viewer
-            )
-        except Exception as error:
-            print(f"[SLASH] relacao {character}: {type(error).__name__}")
-            text = "Não consegui consultar a relação agora."
-        await interaction.followup.send(text[:1900], ephemeral=False)
-
     async def relacionamento(interaction: discord.Interaction):
-        """Mostra ao próprio membro o painel privado do vínculo com esta personagem."""
+        """Comando disponível a qualquer membro; mostra apenas o próprio vínculo em privado."""
+        # Sem owner_only/checks: deve aparecer e funcionar para todos os membros
+        # no menu slash de cada bot. O conteúdo pessoal permanece efêmero.
         await interaction.response.defer(ephemeral=True)
         memory = _memory_for(character, ctx)
         user_id = str(interaction.user.id)
@@ -532,6 +512,52 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             embed = discord.Embed(
                 title=f"Relacionamento com {label}",
                 description="Não consegui carregar o painel agora. Tente novamente daqui a pouco.",
+                color=discord.Color.orange(),
+            )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    async def admin_relacionamento(interaction: discord.Interaction,
+                                   membro: discord.Member):
+        """Painel individual da personagem para administração, com o visual de /relacionamento."""
+        if not is_admin_user(interaction.user):
+            await interaction.response.send_message(
+                "Este comando é exclusivo do proprietário do bot.", ephemeral=True
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True)
+        memory = _memory_for(character, ctx)
+        target_id = str(membro.id)
+        try:
+            relationship, memories, consequences = await asyncio.gather(
+                asyncio.to_thread(memory.get_relationship, target_id),
+                asyncio.to_thread(
+                    memory.get_emotional_memories_layered, character, target_id,
+                    recent_days=365, recent_limit=5, strong_limit=5,
+                    strong_min_intensity=3,
+                ),
+                asyncio.to_thread(memory.get_lasting_consequences,
+                                  character, target_id, 5),
+            )
+            embed = relationship_dashboard_embed(
+                character, relationship, memories, consequences
+            )
+            avatar = getattr(getattr(membro, "display_avatar", None), "url", None)
+            embed.set_author(
+                name=f"{_display(membro)} · consulta administrativa",
+                icon_url=avatar,
+            )
+        except Exception as error:
+            print(
+                f"[SLASH] admin_relacionamento {character}: "
+                f"{type(error).__name__}: {str(error)[:160]}"
+            )
+            embed = discord.Embed(
+                title=f"Relacionamento com {label}",
+                description=(
+                    f"Não consegui carregar o vínculo de **{_display(membro)}**. "
+                    "Verifique os logs e tente novamente."
+                ),
                 color=discord.Color.orange(),
             )
         await interaction.followup.send(embed=embed, ephemeral=True)
@@ -633,15 +659,24 @@ def _build_character_commands(character: str, ctx: dict) -> list:
 
     async def silencio(interaction: discord.Interaction):
         import routing
-        if character == "shaula":
+        if character in {"shaula", "echidna"}:
             key = (interaction.channel_id, interaction.user.id)
             quiet = routing.get_active_character(*key) == "nenhuma"
             routing.set_active_character(*key, "rem" if quiet else "nenhuma")
-            await interaction.response.send_message(
-                "Voltei a te responder!" if quiet else
-                "Tá bom, fico quieta... Me marca ou usa `/silencio` de novo.",
-                ephemeral=True,
-            )
+            if character == "echidna":
+                message = (
+                    "Voltei a responder neste canal."
+                    if quiet else
+                    "Está bem, vou deixar você conversar em paz. "
+                    "Uma menção direta a mim ainda chama minha atenção; "
+                    "use `/silencio` novamente quando quiser reativar minhas respostas."
+                )
+            else:
+                message = (
+                    "Voltei a te responder!" if quiet else
+                    "Tá bom, fico quieta... Me marca ou usa `/silencio` de novo."
+                )
+            await interaction.response.send_message(message, ephemeral=True)
             return
         routing.set_active_character(interaction.channel_id, interaction.user.id, "nenhuma")
         await interaction.response.send_message(
@@ -770,8 +805,8 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         "perfil": perfil,
         "diario": diario,
         "humor": humor,
-        "relacao": relacao,
         "relacionamento": relacionamento,
+        "admin_relacionamento": admin_relacionamento,
         "consequencias": consequencias,
         "assuntos": assuntos,
         "timeline": timeline,
@@ -782,7 +817,7 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         "carta": carta,
         "fofoca": fofoca,
     }
-    if character == "shaula":
+    if character in {"shaula", "echidna"}:
         callbacks["silencio"] = silencio
 
     if character in {"rem", "ram"}:
@@ -1511,8 +1546,8 @@ def _profile_text(character: str, user_id: str, memory_module) -> str:
 DESCRIPTIONS = {
     "diario": "Mostra o diário privado da personagem",
     "humor": "O que a personagem está fazendo agora",
-    "relacao": "Mostra a faixa pública da relação de um membro com a personagem",
     "relacionamento": "Mostra seu vínculo privado com a personagem, atributos e memórias marcantes",
+    "admin_relacionamento": "[Dono] Abre o painel privado do vínculo de um membro com esta personagem",
     "consequencias": "O que ficou marcado na relação com você",
     "assuntos": "Assuntos que ficaram em aberto entre vocês",
     "timeline": "A história de vocês em ordem",
@@ -1521,7 +1556,7 @@ DESCRIPTIONS = {
     "rem": "Alterna a conversa neste canal para a Rem (sem precisar marcar)",
     "ram": "Alterna a conversa neste canal para a Ram (sem precisar marcar)",
     "ambas": "Ativa conversa simultânea com Rem e Ram neste canal",
-    "silencio": "Pausa respostas automáticas de Rem e Ram para você neste canal",
+    "silencio": "Pausa ou reativa as respostas automáticas desta personagem neste canal",
     "aniversario": "Registra ou consulta o seu aniversário (DD/MM)",
     "presente": "Dá um presente à personagem",
     "carta": "A personagem escreve uma carta curta para você",
@@ -1577,8 +1612,12 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
     for name, callback in callbacks.items():
         description = DESCRIPTIONS[name]
         command = tree.command(name=name, description=description)(callback)
-        if name in {"perfil", "relacao"}:
+        if name == "perfil":
             member_option(callback)
+        elif name == "admin_relacionamento":
+            discord.app_commands.describe(
+                membro="Membro cujo vínculo você deseja consultar"
+            )(callback)
 
     discord.app_commands.describe(
         data="Seu aniversário, como 25/12 (deixe vazio para consultar)"
@@ -1646,28 +1685,6 @@ def register_admin_commands(tree: discord.app_commands.CommandTree, ctx: dict) -
                 return None
             return wrapper
         return decorator
-
-    @tree.command(name="admin_relacoes",
-                  description="[Dono] Confiança, afinidade e irritação de um membro")
-    @discord.app_commands.describe(membro="De quem ver os números (padrão: você)")
-    @owner_only()
-    async def admin_relacoes(interaction: discord.Interaction,
-                             membro: discord.Member | None = None):
-        await interaction.response.defer(ephemeral=True)
-        target = membro or interaction.user
-        name = getattr(target, "display_name", str(target.id))
-        try:
-            text = await asyncio.to_thread(
-                relationship_report,
-                ctx["memory"], ctx["memory_ram"], str(target.id), name,
-                ctx.get("memory_beatrice"),
-                ctx.get("memory_echidna"),
-                ctx.get("memory_shaula"),
-            )
-        except Exception as error:
-            print(f"[SLASH] admin_relacoes: {type(error).__name__}")
-            text = "Não consegui consultar os relacionamentos agora."
-        await interaction.followup.send(text[:1900], ephemeral=True)
 
     @tree.command(name="admin_ajustar_relacao",
                   description="[Dono] Soma um valor a confiança, afinidade ou irritação")

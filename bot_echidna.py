@@ -12,6 +12,7 @@ import discord
 import echidna_lore
 from hard_timeout import run_with_hard_timeout
 import romance_proposal
+import routing
 
 
 async def _send_character_reply(message, content="", **kwargs):
@@ -414,6 +415,19 @@ async def handle_echidna_message(message, ctx):
             "ela não se mete em conversa que não é dela."
         )
         return
+
+    # /silencio pausa respostas espontâneas da Echidna para este membro/canal.
+    # Uma menção direta continua sendo uma chamada explícita e pode reativar a conversa.
+    bot_user = ctx["echidna_bot"].user
+    mentioned_directly = bool(bot_user and bot_user in (message.mentions or []))
+    channel_id = str(message.channel.id)
+    if routing.get_active_character(channel_id, user_id) == "nenhuma" and not mentioned_directly:
+        print(
+            f"[MENSAGEM IGNORADA] Echidna: modo silêncio ativo para "
+            f"usuário={user_id}, canal={channel_id}."
+        )
+        return
+
     print(f"[ROTEAMENTO] Echidna reconheceu {reason} de {message.author.display_name}.")
 
     now_loop = asyncio.get_running_loop()
@@ -432,7 +446,6 @@ async def handle_echidna_message(message, ctx):
             return
         message.content = merged
 
-    channel_id = str(message.channel.id)
     channel_lock = ctx["echidna_channel_locks"].setdefault(channel_id, asyncio.Lock())
     lock = ctx["echidna_user_locks"].setdefault(user_id, asyncio.Lock())
     response_sent = False

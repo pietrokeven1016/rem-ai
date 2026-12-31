@@ -30,7 +30,7 @@ class FakeMemory:
         return {"trust_score": 70, "affinity_score": 60,
                 "irritation_score": 5, "interaction_count": 42}
 
-    def get_emotional_memories_layered(self, character, user_id):
+    def get_emotional_memories_layered(self, character, user_id, **kwargs):
         return [{"created_at": "2026-12-01", "kind": "alegria",
                  "intensity": 5, "summary": "riu muito"}]
 
@@ -222,23 +222,28 @@ def test_relationship_report_includes_beatrice_when_present():
 
 def test_character_commands_are_registered():
     import discord
-    tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
-    ctx = {"memory": FakeMemory(), "memory_ram": FakeMemory(),
-           "promises": FakePromises()}
-    slash.register_character_commands(tree, "rem", ctx)
-    names = {command.name for command in tree.get_commands()}
-    assert names == {
-        "limpar_memoria", "confirmar_limpeza",
-        "cancelar_limpeza", "aceitar_mencoes",
-        "perfil", "relacao",
-        "ranking", "ranking_afinidade",
-        "rem", "ram", "ambas", "silencio", "aniversario",
-        "presente", "fofoca",
-        "namorar", "terminar", "status_namoro", "album",
-        "apelido", "surpresa", "surpreender", "reconciliar",
-        "primeiras_vezes", "tempo_juntos", "encontro",
-        "beijar", "abracar",
-    }
+    for character in ("rem", "ram", "echidna", "shaula"):
+        tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
+        ctx = {"memory": FakeMemory(), "memory_ram": FakeMemory(),
+               "memory_echidna": FakeMemory(), "memory_shaula": FakeMemory(),
+               "promises": FakePromises()}
+        slash.register_character_commands(tree, character, ctx)
+        names = {command.name for command in tree.get_commands()}
+        assert "relacao" not in names
+        assert "relacionamento" in names
+        relationship_command = next(
+            command for command in tree.get_commands()
+            if command.name == "relacionamento"
+        )
+        # O comando é público no menu slash de cada personagem; não exige
+        # ADMIN_USER_IDS nem permissões administrativas do servidor.
+        assert relationship_command.checks == []
+        assert getattr(relationship_command, "default_permissions", None) is None
+        assert "admin_relacionamento" in names
+        if character in {"echidna", "shaula", "rem", "ram"}:
+            assert "silencio" in names
+        if character == "rem":
+            assert {"rem", "ram", "ambas"}.issubset(names)
 
 
 def test_every_character_command_has_a_description():
@@ -257,9 +262,10 @@ def test_admin_commands_are_registered():
     slash.register_admin_commands(tree, {"memory": FakeMemory(), "memory_ram": FakeMemory()})
     names = {command.name for command in tree.get_commands()}
     assert names == {
-        "admin_relacoes", "admin_ajustar_relacao", "admin_painel",
+        "admin_ajustar_relacao", "admin_painel",
         "admin_esquecer_membro", "admin_status", "admin_romance",
     }
+    assert "admin_relacoes" not in names
 
 
 def test_no_command_keeps_the_old_bang_prefix():
@@ -295,8 +301,10 @@ def test_rem_tree_holds_character_and_admin_commands():
     slash.register_character_commands(tree, "rem", ctx)
     slash.register_admin_commands(tree, ctx)
     names = {command.name for command in tree.get_commands()}
-    assert len(names) == 34  # 28 de personagem + 6 de administração
-    assert "admin_relacoes" in names
+    assert "admin_relacoes" not in names
+    assert "admin_relacionamento" in names
+    assert "relacao" not in names
+    assert "relacionamento" in names
     assert "perfil" in names
     assert "ranking_afinidade" in names
     assert "rem" in names
@@ -329,6 +337,31 @@ def test_rem_and_ram_slash_commands_switch_active_character():
         asyncio.run(rem_cmd.callback(interaction2))
         assert routing.get_active_character(555, 777) == "rem"
         assert "Rem" in interaction2.answer()
+    finally:
+        routing.clear_active_characters()
+
+
+def test_echidna_silencio_toggles_only_the_current_channel_user():
+    import asyncio
+    import discord
+    import routing
+
+    routing.clear_active_characters()
+    try:
+        tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
+        ctx = {"memory_echidna": FakeMemory(), "promises": FakePromises()}
+        slash.register_character_commands(tree, "echidna", ctx)
+        command = {c.name: c for c in tree.get_commands()}["silencio"]
+        first = _fake_interaction(uid=111)
+        first.channel_id = 222
+        asyncio.run(command.callback(first))
+        assert routing.get_active_character(222, 111) == "nenhuma"
+        assert "silêncio" in first.answer().casefold()
+        second = _fake_interaction(uid=111)
+        second.channel_id = 222
+        asyncio.run(command.callback(second))
+        assert routing.get_active_character(222, 111) == "rem"
+        assert "Voltei" in second.answer()
     finally:
         routing.clear_active_characters()
 
@@ -395,34 +428,35 @@ def _fake_interaction(uid=928304614594449459):
     return Interaction()
 
 
-def test_admin_command_answers_non_owner():
-    """CheckFailure deixava a interação sem resposta: o Discord mostrava
-    'O aplicativo não respondeu'. Agora o comando recusa e responde."""
+def test_admin_relationship_command_answers_non_owner():
     import asyncio
     import discord
 
     tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
-    slash.register_admin_commands(tree, {"memory": FakeMemory(), "memory_ram": FakeMemory()})
-    command = {c.name: c for c in tree.get_commands()}["admin_relacoes"]
+    ctx = {"memory": FakeMemory(), "promises": FakePromises()}
+    slash.register_character_commands(tree, "rem", ctx)
+    command = {c.name: c for c in tree.get_commands()}["admin_relacionamento"]
 
     assert command.checks == [], "não deve usar app_commands.check"
-
     interaction = _fake_interaction(111111111111111111)
-    asyncio.run(command.callback(interaction))
+    member = type("Member", (), {"id": 123, "display_name": "Ana", "display_avatar": None})()
+    asyncio.run(command.callback(interaction, member))
     assert interaction.answer() == "Este comando é exclusivo do proprietário do bot."
 
 
-def test_admin_command_answers_owner():
+def test_admin_relationship_command_owner_gets_same_dashboard_embed():
     import asyncio
     import discord
 
     tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
-    slash.register_admin_commands(tree, {"memory": FakeMemory(), "memory_ram": FakeMemory()})
-    command = {c.name: c for c in tree.get_commands()}["admin_relacoes"]
-
+    ctx = {"memory": FakeMemory(), "promises": FakePromises()}
+    slash.register_character_commands(tree, "echidna", ctx)
+    command = {c.name: c for c in tree.get_commands()}["admin_relacionamento"]
     interaction = _fake_interaction()
-    asyncio.run(command.callback(interaction))
-    assert "Relacionamentos" in interaction.answer()
+    member = type("Member", (), {"id": 123, "display_name": "Ana", "display_avatar": None})()
+    asyncio.run(command.callback(interaction, member))
+    assert interaction.answer() == "(embed)"
+    assert interaction.response.deferred is True
 
 
 def test_admin_painel_defers_before_building_embed():
@@ -439,14 +473,17 @@ def test_admin_painel_defers_before_building_embed():
 # /aniversario e /relacao abertos
 # ---------------------------------------------------------------------
 
-def test_relacao_command_has_no_admin_only_block():
-    import inspect
-    source = inspect.getsource(slash)
-    block = source[source.index("async def relacao"):]
-    block = block[:block.index("async def consequencias")]
-    assert "só pode ver a **sua própria**" not in block
-    assert "is_admin_user" not in block
-    assert "interactions.relationship_public" in block
+def test_public_relacao_command_was_removed_and_relationship_remains():
+    import discord
+    for character in ("rem", "ram", "echidna", "shaula"):
+        tree = discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
+        ctx = {"memory": FakeMemory(), "memory_ram": FakeMemory(),
+               "memory_echidna": FakeMemory(), "memory_shaula": FakeMemory(),
+               "promises": FakePromises()}
+        slash.register_character_commands(tree, character, ctx)
+        names = {command.name for command in tree.get_commands()}
+        assert "relacao" not in names
+        assert "relacionamento" in names
 
 
 def test_aniversario_saves_emotional_memory():
@@ -478,7 +515,7 @@ PRIVATE_COMMANDS = {
     "cancelar_limpeza", "sem_mencoes", "aceitar_mencoes",
     "status_namoro", "nosso_resumo", "album", "apelido",
     "reconciliar", "preferencias_casal", "primeiras_vezes", "tempo_juntos",
-    "relacionamento", "rem", "ram", "ambas", "silencio",
+    "relacionamento", "admin_relacionamento", "rem", "ram", "ambas", "silencio",
 }
 
 

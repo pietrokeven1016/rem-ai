@@ -25,7 +25,7 @@ O estágio é calculado a partir dos atributos e de memórias positivas relevant
 
 ## Comando `/relacionamento`
 
-Cada bot de personagem oferece `/relacionamento`, que mostra ao próprio usuário (resposta privada/efêmera) o estágio, os seis atributos em escala visual e algumas memórias marcantes/consequências. O comando antigo `/relacao` foi mantido.
+Cada bot de personagem oferece `/relacionamento` a todos os membros do servidor: o comando aparece no menu slash de Rem, Ram, Echidna e Shaula sem exigir permissão administrativa. A resposta é privada/efêmera e mostra somente o vínculo de quem executou o comando: estágio, seis atributos em escala visual e algumas memórias marcantes/consequências. O comando público antigo `/relacao` foi removido. O proprietário também pode usar `/admin_relacionamento <membro>` em cada bot para abrir o mesmo painel visual daquele membro, em resposta privada.
 
 ## Migração obrigatória no Supabase
 

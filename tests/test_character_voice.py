@@ -2,6 +2,8 @@ import unittest
 
 from character_voice import (
     COMMON_IDENTITY_RULES,
+    ECHIDNA_PERSONALITY,
+    ECHIDNA_VOICE_GUIDE,
     RAM_PERSONALITY,
     REM_PERSONALITY,
     build_turn_voice_guidance,
@@ -30,6 +32,13 @@ class CharacterVoiceTests(unittest.TestCase):
         self.assertIn("devotada", RAM_PERSONALITY.casefold())
         self.assertIn("língua afiada", RAM_PERSONALITY.casefold())
         self.assertNotEqual(REM_PERSONALITY, RAM_PERSONALITY)
+
+    def test_echidna_can_chat_casually_and_use_intellectual_topics_occasionally(self):
+        combined = (ECHIDNA_PERSONALITY + "\n" + ECHIDNA_VOICE_GUIDE).casefold()
+        self.assertIn("conversas cotidianas", combined)
+        self.assertIn("profundidade intelectual — ocasional", combined)
+        self.assertIn("não transforme um comentário simples em análise", combined)
+        self.assertNotIn("uma conversa com echidna tem mais perguntas dela do que respostas", combined)
 
     def test_own_vocative_is_stripped_for_intent_only(self):
         self.assertEqual(

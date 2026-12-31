@@ -86,8 +86,9 @@ Ordem padrão: Gemini → Groq → Cloudflare Workers AI → OpenRouter → NVID
 
 Todos os comandos usam `/`. Os comandos de personagem aparecem na conta de cada
 personagem: `/perfil` no bot da Rem responde como a Rem; no bot da Ram, como a
-Ram; no bot da Echidna, como a Echidna. Os comandos administrativos ficam apenas na conta da Rem e só funcionam
-para os IDs de `ADMIN_USER_IDS`.
+Ram; no bot da Echidna, como a Echidna. Os comandos administrativos gerais ficam
+na conta da Rem e só funcionam para os IDs de `ADMIN_USER_IDS`. O painel
+`/admin_relacionamento` existe em cada bot e consulta somente o vínculo daquela personagem.
 
 **Qualquer pessoa do servidor:**
 
@@ -101,9 +102,10 @@ para os IDs de `ADMIN_USER_IDS`.
 | `/aceitar_mencoes` | A personagem volta a poder marcar você |
 | `/minhas_promessas` | Mostra as promessas que ela acompanha para você |
 | `/perfil [membro]` | Mostra o que ela lembra de um membro (relação, marcas, assuntos) |
-| `/relacao [membro]` | Relação de um membro com ela — qualquer membro pode consultar **qualquer** membro, só a faixa |
 | `/diario` | O diário privado dela |
 | `/humor` | O que ela está fazendo agora |
+| `/relacionamento` | Disponível para todos os membros em cada bot; mostra seu vínculo com aquela personagem |
+| `/silencio` | Pausa ou reativa as respostas automáticas neste canal (Rem, Ram, Echidna e Shaula) |
 | `/consequencias` | O que ficou marcado na relação |
 | `/assuntos` | Assuntos que ficaram em aberto entre vocês |
 | `/timeline` | A história de vocês em ordem |
@@ -126,19 +128,19 @@ para os IDs de `ADMIN_USER_IDS`.
 (`echidna_quiz.py`). A dificuldade sobe sozinha — 2 acertos seguidos no fácil,
 3 no médio — e errar só desconta um acerto da sequência.
 
-`/relacao` mostra apenas a faixa (próximas, desgastadas, hostis…) e o número de
-conversas. Os números de confiança, afinidade e irritação só aparecem no
-`/admin_relacoes`.
-
 **O que ela lembra sozinha:** além dos comandos, o contexto de cada conversa
 inclui os últimos presentes recebidos (`/presente` volta a aparecer na fala
 dela), o aniversário dela (2/2) chegando, a troca de apelido do membro, o fato
 de a irmã ter conversado com a pessoa no mesmo dia e — quando a irritação passa
 de 70 — uma pausa explícita na conversa.
 
-**Quem vê o quê:** todos os comandos de consulta respondem **no canal**, visíveis
-para qualquer membro — inclusive `/relacao`, que aceita o membro que você quiser.
-Ficam privados apenas os que mexem em configuração ou apagam dados
+**Quem vê o quê:** `/relacionamento` aparece no menu de comandos para todos os membros
+nos quatro bots e qualquer pessoa pode executá-lo. O painel responde em mensagem privada
+(ephemeral), mostrando apenas o vínculo de quem chamou o comando. `/admin_relacionamento`
+também é privado e exclusivo do dono;
+no bot de cada personagem, permite consultar o vínculo de um membro com aquela
+personagem. Os demais comandos de consulta mantêm a visibilidade indicada em suas
+descrições. Ficam privados também os que mexem em configuração ou apagam dados
 (`/resetar_conversa`, `/limpar_memoria`, `/confirmar_limpeza`, `/cancelar_limpeza`,
 `/sem_mencoes`, `/aceitar_mencoes`) e os de administração.
 
@@ -147,8 +149,8 @@ Ficam privados apenas os que mexem em configuração ou apagam dados
 | Comando | O que faz |
 |---|---|
 | `/admin_painel` | Abre o painel privado de memórias de Rem e Ram |
-| `/admin_relacoes [membro]` | Confiança, afinidade, irritação e interações |
 | `/admin_ajustar_relacao` | Soma um valor a confiança, afinidade ou irritação |
+| `/admin_relacionamento <membro>` | No bot de cada personagem, abre o mesmo painel visual de `/relacionamento` para o membro escolhido |
 | `/admin_esquecer_membro` | Apaga tudo o que as personagens sabem de um membro |
 | `/admin_status` | Latência, acerto do cache e linhas de memória |
 
