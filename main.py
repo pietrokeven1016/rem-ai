@@ -1909,10 +1909,8 @@ Português brasileiro. Escreva apenas uma fala curta, de 1 a 3 frases.
     )
     if not result:
         return ""
-    result = result.strip()
-    if result.upper().replace(" ", "_") in (
-        "ENCERRAR_CONVERSA", "FIM_DA_CONVERSA", "SEM_NOVIDADE"
-    ):
+    result, ends = split_end_marker(result)
+    if not result:
         return ""
     _mark_world_share(share_id, result)
     result = strip_character_label(result)
@@ -1920,7 +1918,25 @@ Português brasileiro. Escreva apenas uma fala curta, de 1 a 3 frases.
     if is_near_duplicate(result, previous_lines):
         print(f"[IRMÃS] {speaker} tentou repetir uma fala recente; conversa encerrada para evitar repetição.")
         return ""
-    return result[:850]
+    return _FinalLine(result[:850]) if ends else result[:850]
+
+
+class _FinalLine(str):
+    """Fala de despedida: é enviada e encerra a conversa entre as irmãs."""
+    ends = True
+
+
+# A marca interna pode vir sozinha ou grudada na despedida.
+_END_MARKER = re.compile(
+    r"[*`\[\(\"]*\b(?:(?i:ENCERRAR\\?_CONVERSA|FIM\\?_DA\\?_CONVERSA|SEM\\?_NOVIDADES?)"
+    r"|ENCERRAR CONVERSA|FIM DA CONVERSA|SEM NOVIDADE)\b[*`\]\)\".!]*"
+)
+
+
+def split_end_marker(text):
+    """Tira a marca do texto. Devolve (fala limpa, se havia marca)."""
+    clean, found = _END_MARKER.subn("", str(text or ""))
+    return clean.strip(), bool(found)
 
 
 async def spontaneous_conversation_loop():

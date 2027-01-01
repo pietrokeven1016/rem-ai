@@ -1854,18 +1854,6 @@ def spontaneous_initiatives(character, now=None, ai_generator=None):
             )
             initiatives.append({"kind": "gift", "row": row, "text": text, "item": item_name})
 
-    # Competição espontânea: a própria personagem escolhe e marca quem lhe interessa.
-    last_comp = _LAST_COMPETITION_AT.get(character)
-    if not last_comp or (now - last_comp) >= timedelta(days=2):
-        interested = list_interested(character, min_interest=15, limit=5)
-        if len(interested) >= 2:
-            comp_text, uids = crush_competition_text(character, mention=True, limit=5)
-            _LAST_COMPETITION_AT[character] = now
-            initiatives.append({
-                "kind": "competition",
-                "text": comp_text,
-                "user_ids": uids,
-            })
     return initiatives
 
 def start_reconciliation(character, user_id, now=None):

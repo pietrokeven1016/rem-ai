@@ -106,6 +106,8 @@ async def spontaneous_conversation_loop(ctx):
                     break
                 await target_channel.send(next_line, allowed_mentions=discord.AllowedMentions.none())
                 dialogue.append((speaker, next_line))
+                if getattr(next_line, "ends", False):
+                    break
 
             transcript = "\n".join(f"{name}: {content[:300]}" for name, content in dialogue)
             await asyncio.to_thread(
