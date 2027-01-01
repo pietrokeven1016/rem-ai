@@ -120,7 +120,8 @@ def relationship_event_worth_checking(message: str) -> bool:
         "confio em voce para contar", "consegui", "passei no", "ganhei o",
         "terminei o projeto",
     )
-    return any(cue in text for cue in cues) or _contains_kindness(text)
+    return (any(cue in text for cue in cues) or _contains_kindness(text)
+            or "decepcion" in text)
 
 
 def _has_vocative(original: str, character: str) -> bool:
@@ -281,7 +282,9 @@ def classify_relationship_event(
         "estou decepcionado com a " + key,
         "estou decepcionada com a " + key,
     )
-    if any(cue in text for cue in directed_disappointment):
+    if any(cue in text for cue in directed_disappointment) or re.search(
+        r"(?<!nao )(?<!nunca )\b(?:voce|vc) me decepcionou\b"
+        r"|\b(?:estou|to|fiquei) decepcionad[oa] com vc\b", text):
         return {"event": "disappointment", "severity": 1,
                 "target": "character",
                 "summary": "A pessoa expressou decepção diretamente com a personagem."}

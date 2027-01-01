@@ -2160,9 +2160,11 @@ de chamadas entre as irmãs. Seja breve, natural e em português brasileiro."""
           "Caso contrário, responda exatamente SILÊNCIO."
     )
     answer = call_ai(system, prompt, temperature=0.82, max_output_tokens=110)
-    if not answer or answer.strip().upper().strip(" .!\n") in ("SILÊNCIO", "SEM NOVIDADE"):
+    answer, _ = split_end_marker(answer)
+    answer = re.sub(r"[*`\[]*\bSIL[EÊ]NCIO\b[*`\]]*\.?", "", answer).strip()
+    if answer.upper().strip(" .!") in ("", "SILÊNCIO", "SILENCIO"):
         return ""
-    return answer.strip()[:650]
+    return answer[:650]
 
 
 async def maybe_sister_interjection(responding_sister, channel, user_message, main_answer):

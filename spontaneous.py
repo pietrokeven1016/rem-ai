@@ -168,6 +168,8 @@ async def spontaneous_ping_loop(ctx):
                     continue
                 member, relationship = candidate
                 text = await asyncio.to_thread(ctx["generate_spontaneous_response"], recent_messages, relationship)
+                if "split_end_marker" in ctx:
+                    text, _ = ctx["split_end_marker"](text)
                 text = ctx["strip_character_label"](text, member.display_name)
                 if not text or text.strip().upper().replace(" ", "_") in {"SEM_NOVIDADE", "SEM_NOVIDADES"} or ctx["is_near_duplicate"](text, [x["content"] for x in recent_messages[-5:]]):
                     ctx["last_rem_ping_attempt_at"] = now
@@ -192,6 +194,8 @@ async def spontaneous_ping_loop(ctx):
                     continue
                 relationship = await asyncio.to_thread(ctx["memory_ram"].get_relationship, member.id)
                 text = await asyncio.to_thread(ctx["generate_ram_spontaneous_response"], recent_messages, relationship)
+                if "split_end_marker" in ctx:
+                    text, _ = ctx["split_end_marker"](text)
                 text = ctx["strip_character_label"](text, member.display_name)
                 if not text or text.strip().upper().replace(" ", "_") in {"SEM_NOVIDADE", "SEM_NOVIDADES"} or ctx["is_near_duplicate"](text, [x["content"] for x in recent_messages[-5:]]):
                     ctx["last_ram_ping_attempt_at"] = now
