@@ -538,7 +538,24 @@ def _apply_relationship_event(
     )
     if event not in {"insult", "disappointment"}:
         return _apply_convivial_affinity_gain(character, user_id, updated, memory_module)
+    if int(updated.get("irritation_score") or 0) > int((relationship or {}).get("irritation_score") or 0):
+        _lose_interest(character, user_id, event)
     return updated
+
+
+INTEREST_LOSS = {"insult": 3, "disappointment": 2}
+
+
+def _lose_interest(character, user_id, event):
+    """Irritação subiu: o interesse romântico cai na mesma hora."""
+    try:
+        name = str(character).casefold()
+        if romance.enabled() and romance.supports(name):
+            loss = INTEREST_LOSS.get(event, 2)
+            row = romance.adjust_interest(name, user_id, None, -loss)
+            print(f"[ROMANCE] {character}: interesse -{loss} (agora {row.get('interest')}).")
+    except Exception as error:
+        print(f"[ROMANCE] {character}: falha ao reduzir interesse: {type(error).__name__}")
 
 
 _CONVIVIAL_STATE: dict[tuple[str, str], dict] = {}
