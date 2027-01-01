@@ -308,6 +308,55 @@ def proposal_decision(relationship, row, *, occupied: bool, now=None,
     return True, "aceita"
 
 
+def progress_text(character, user_id, relationship) -> str:
+    """Resumo para o dono: interesse, quanto falta e o que está travando."""
+    key = str(character).casefold()
+    if not (enabled() and supports(key)):
+        return "O romance está desligado para esta personagem."
+    row = get_row(key, user_id)
+    need = SHAULA_ACCEPT_INTEREST if key == "shaula" else ACCEPT_INTEREST
+    interest = int(row.get("interest") or 0)
+    trust = _score(relationship, "trust_score", 50)
+    affinity = _score(relationship, "affinity_score", 50)
+    irritation = _score(relationship, "irritation_score", 0)
+    habits = row.get("habits") or {}
+    today = _now().date().isoformat()
+    counter = habits.get("interest_today") or {}
+    messages = int(counter.get("messages") or 0) if counter.get("day") == today else 0
+    lines = [
+        f"Interesse: **{interest}** (precisa de {need})",
+        f"Confiança: {trust} (precisa de {ACCEPT_TRUST}) · Afinidade: {affinity} (precisa de {ACCEPT_AFFINITY})",
+        f"Irritação: {irritation} (máximo {MAX_IRRITATION}) · Mensagens contadas hoje: {messages}",
+    ]
+    if row.get("status") == "dating":
+        return "\n".join(lines + ["**Já estão namorando.**"])
+    blocks = []
+    if interest < need:
+        blocks.append(f"faltam {need - interest} de interesse")
+    if trust < ACCEPT_TRUST:
+        blocks.append(f"faltam {ACCEPT_TRUST - trust} de confiança")
+    if affinity < ACCEPT_AFFINITY:
+        blocks.append(f"faltam {ACCEPT_AFFINITY - affinity} de afinidade")
+    if irritation > MAX_IRRITATION:
+        blocks.append("ela está magoada (irritação alta)")
+    now = _now()
+    refusal = _parse(row.get("last_refusal_at"))
+    if refusal and now - refusal < timedelta(days=REFUSAL_COOLDOWN_DAYS):
+        blocks.append("espera depois de uma recusa recente")
+    ended = _parse(row.get("ended_at"))
+    if row.get("status") == "ended" and ended and now - ended < timedelta(days=AFTER_BREAKUP_DAYS):
+        blocks.append("término recente")
+    if any(str(r.get("user_id")) != str(user_id) for r in list_dating(key)):
+        blocks.append("ela já namora outra pessoa")
+    lines.append("**Travando:** " + "; ".join(blocks) if blocks
+                 else "**Pronto para usar /namorar.**")
+    if irritation >= 20:
+        lines.append("Irritação em 20+: o interesse por mensagens está pausado.")
+    elif irritation >= 12:
+        lines.append("Irritação em 12+: os atributos por convivência estão pausados.")
+    return "\n".join(lines)
+
+
 def advance_unhappiness(row, new_happiness: int, now, *, auto: bool) -> tuple[dict, str | None]:
     """Avança (ou desfaz) os estágios de tristeza. Devolve (mudanças, ação).
 

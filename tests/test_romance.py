@@ -804,11 +804,10 @@ def test_excuse_absence_user_surprise_and_competition(db):
     changes, _ = romance.tick_row(row, FRIEND, NOW)
     assert changes["happiness"] == row["happiness"]
 
-    # Competição espontânea aparece nas iniciativas da personagem
+    # O anúncio público de disputa foi removido
     romance._LAST_COMPETITION_AT.clear()
     _seed_interest("ram", "10", value=35)
     _seed_interest("ram", "11", value=25)
     inits = romance.spontaneous_initiatives("ram", now=NOW)
     comps = [i for i in inits if i["kind"] == "competition"]
-    assert len(comps) == 1
-    assert "<@10>" in comps[0]["text"] and "<@11>" in comps[0]["text"]
+    assert comps == []

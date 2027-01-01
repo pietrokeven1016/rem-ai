@@ -91,7 +91,19 @@ def normalize_text(value: Any) -> str:
     text = unicodedata.normalize("NFKD", text)
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
     text = re.sub(r"\s+", " ", text).strip()
-    return text
+    # Letras esticadas ("obrigadooo") e abreviações comuns de chat.
+    text = re.sub(r"([aeiou])\1{2,}", r"\1", text)
+    return re.sub(r"\b[a-z]+\b", lambda m: _CHAT_WORDS.get(m.group(0), m.group(0)), text)
+
+
+_CHAT_WORDS = {
+    "vc": "voce", "vcs": "voces", "ce": "voce", "tb": "tambem", "tbm": "tambem",
+    "obg": "obrigado", "obgd": "obrigado", "brigado": "obrigado", "brigada": "obrigada",
+    "obrigdo": "obrigado", "obrigao": "obrigado", "obirgado": "obrigado",
+    "descupa": "desculpa", "desulpa": "desculpa", "desclpa": "desculpa",
+    "mt": "muito", "mto": "muito", "mta": "muita", "td": "tudo",
+    "pq": "porque", "vlw": "valeu", "sdds": "saudades",
+}
 
 
 def _score(relationship: dict | None, key: str, default: int) -> int:

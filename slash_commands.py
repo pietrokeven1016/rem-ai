@@ -597,6 +597,28 @@ def _build_character_commands(character: str, ctx: dict) -> list:
             )
         await interaction.followup.send(embed=embed, ephemeral=False)
 
+    async def progresso(interaction: discord.Interaction,
+                        membro: discord.Member = None):
+        """Só o dono: progresso de qualquer pessoa, em resposta privada."""
+        if not is_admin_user(interaction.user):
+            await interaction.response.send_message(
+                "Este comando é exclusivo do proprietário do bot.", ephemeral=True
+            )
+            return
+        await interaction.response.defer(ephemeral=True)
+        target = membro or interaction.user
+        try:
+            import romance
+            relationship = await asyncio.to_thread(
+                _memory_for(character, ctx).get_relationship, str(target.id))
+            body = await asyncio.to_thread(
+                romance.progress_text, character, str(target.id), relationship)
+            text = f"**{label}** → **{_display(target)}**\n{body}"
+        except Exception as error:
+            print(f"[SLASH] {character} progresso falhou: {type(error).__name__}")
+            text = "Não consegui carregar o progresso agora."
+        await interaction.followup.send(text, ephemeral=True)
+
     async def admin_relacionamento(interaction: discord.Interaction,
                                    membro: discord.Member):
         """Painel individual da personagem para administração, com o visual de /relacionamento."""
@@ -899,6 +921,7 @@ def _build_character_commands(character: str, ctx: dict) -> list:
         "humor": humor,
         "relacionamento": relacionamento,
         "admin_relacionamento": admin_relacionamento,
+        "progresso": progresso,
         "consequencias": consequencias,
         "assuntos": assuntos,
         "timeline": timeline,
@@ -1638,6 +1661,7 @@ DESCRIPTIONS = {
     "diario": "Mostra o diário privado da personagem",
     "humor": "O que a personagem está fazendo agora",
     "relacionamento": "Mostra no canal seu vínculo com a personagem, atributos e memórias marcantes",
+    "progresso": "[Dono] Ver o progresso de qualquer pessoa até o namoro",
     "admin_relacionamento": "[Dono] Abre o painel privado do vínculo de um membro com esta personagem",
     "consequencias": "O que ficou marcado na relação com você",
     "assuntos": "Assuntos que ficaram em aberto entre vocês",
@@ -1705,6 +1729,8 @@ def register_character_commands(tree: discord.app_commands.CommandTree,
         command = tree.command(name=name, description=description)(callback)
         if name == "perfil":
             member_option(callback)
+        elif name == "progresso":
+            discord.app_commands.describe(membro="De quem ver (padrão: você)")(callback)
         elif name == "admin_relacionamento":
             discord.app_commands.describe(
                 membro="Membro cujo vínculo você deseja consultar"

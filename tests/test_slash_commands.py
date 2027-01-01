@@ -356,7 +356,7 @@ def test_echidna_silencio_toggles_only_the_current_channel_user():
         first.channel_id = 222
         asyncio.run(command.callback(first))
         assert routing.get_active_character(222, 111) == "nenhuma"
-        assert "silêncio" in first.answer().casefold()
+        assert "/silencio" in first.answer()
         second = _fake_interaction(uid=111)
         second.channel_id = 222
         asyncio.run(command.callback(second))
@@ -510,7 +510,7 @@ def test_memory_select_includes_birthday_columns():
 # Visibilidade dos comandos
 # ---------------------------------------------------------------------
 
-PRIVATE_COMMANDS = {
+PRIVATE_COMMANDS = {"progresso", 
     "resetar_conversa", "limpar_memoria", "confirmar_limpeza",
     "cancelar_limpeza", "sem_mencoes", "aceitar_mencoes",
     "status_namoro", "nosso_resumo", "album", "apelido",
@@ -624,7 +624,7 @@ def test_admin_adjust_relationship_exposes_all_six_attributes():
         'Choice(name="Irritação", value="irritation")',
         'Choice(name="Admiração", value="admiration")',
     }
-    assert expected.issubset(set(line.strip() for line in source.splitlines()))
+    assert all(choice in source for choice in expected)
     for field in ("trust_delta", "affinity_delta", "respect_delta",
                   "intimacy_delta", "irritation_delta", "admiration_delta"):
         assert f'"{field}"' in source

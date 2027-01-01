@@ -6,6 +6,7 @@ import threading
 import time
 import random
 import re
+import instancia
 import difflib
 from datetime import date, datetime, timezone, timedelta
 
@@ -502,10 +503,12 @@ def _apply_relationship_event(
 
     if event not in {"insult", "disappointment"}:
         key = (str(character).casefold(), str(user_id), event)
-        last = _LAST_EVENT_AT.get(key)
-        if last is not None and time.monotonic() - last < EVENT_REPEAT_COOLDOWN:
+        saved = _load_saved(key[:2], "gestos") or {}
+        last = saved.get(event, _LAST_EVENT_AT.get(key))
+        if last is not None and time.time() - last < EVENT_REPEAT_COOLDOWN:
             return _apply_convivial_affinity_gain(character, user_id, relationship, memory_module)
-        _LAST_EVENT_AT[key] = time.monotonic()
+        _LAST_EVENT_AT[key] = time.time()
+        _store_saved(key[:2], "gestos", {**saved, event: _LAST_EVENT_AT[key]})
 
     attribute_deltas = relationship_attribute_deltas(
         event, event_data.get("severity", 1)
@@ -574,6 +577,29 @@ CONVIVIAL_MIN_INTERVAL = 5       # segundos; mensagens mais rápidas não contam
 EVENT_REPEAT_COOLDOWN = 3600     # o mesmo gesto positivo vale uma vez por hora
 
 
+def _load_saved(key, name):
+    """Lê do banco uma contagem guardada em romance_state.habits."""
+    try:
+        if not (romance.enabled() and romance.supports(key[0])):
+            return None
+        value = (romance.get_row(*key).get("habits") or {}).get(name)
+        return dict(value) if value else None
+    except Exception as error:
+        print(f"[RELAÇÃO] falha ao ler contagem: {type(error).__name__}")
+        return None
+
+
+def _store_saved(key, name, value):
+    try:
+        if not (romance.enabled() and romance.supports(key[0])):
+            return
+        row = romance.get_row(*key)
+        row["habits"] = {**(row.get("habits") or {}), name: dict(value)}
+        romance.save_row(row)
+    except Exception as error:
+        print(f"[RELAÇÃO] falha ao salvar contagem: {type(error).__name__}")
+
+
 def _apply_convivial_affinity_gain(character, user_id, relationship, memory_module):
     """Ganho por convivência, sem teto e com rendimento menor após 50 mensagens.
 
@@ -585,9 +611,10 @@ def _apply_convivial_affinity_gain(character, user_id, relationship, memory_modu
             return relationship
         key = (str(character).casefold(), str(user_id))
         today = datetime.now().date().isoformat()
-        now = time.monotonic()
-        state = _CONVIVIAL_STATE.setdefault(
-            key, {"day": today, "messages": 0, "gains": 0, "at": None})
+        now = time.time()
+        state = _load_saved(key, "convivial") or _CONVIVIAL_STATE.get(key) or {
+            "day": today, "messages": 0, "gains": 0, "at": None}
+        _CONVIVIAL_STATE[key] = state
         if state["day"] != today:
             state.update(day=today, messages=0)
         if state["at"] is not None and now - state["at"] < CONVIVIAL_MIN_INTERVAL:
@@ -596,8 +623,10 @@ def _apply_convivial_affinity_gain(character, user_id, relationship, memory_modu
         state["messages"] += 1
         n = state["messages"]
         if (n % 10 if n <= 50 else (n - 50) % 30):
+            _store_saved(key, "convivial", state)
             return relationship
         state["gains"] += 1
+        _store_saved(key, "convivial", state)
         g = state["gains"]
         updated = memory_module.update_relationship(
             user_id,
@@ -3205,6 +3234,7 @@ async def main():
         characters.append(("Shaula", shaula_bot, SHAULA_DISCORD_TOKEN))
     else:
         print("[INICIALIZAÇÃO] SHAULA_DISCORD_TOKEN ausente: a Shaula não vai subir.")
+    heartbeat = asyncio.create_task(instancia.vigiar(memory.supabase))  # noqa: F841
     results = await asyncio.gather(
         *(_start_character_bot(label, client, token) for label, client, token in characters),
         return_exceptions=True,
@@ -3215,6 +3245,9 @@ async def main():
 
 
 if __name__ == "__main__":
+    trava = instancia.travar_neste_computador()
+    if trava is None:
+        raise SystemExit("[INSTÂNCIA] Os bots já estão rodando neste computador. Feche a outra janela.")
     try:
         asyncio.run(main())
     except KeyboardInterrupt:

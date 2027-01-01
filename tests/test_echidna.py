@@ -244,14 +244,14 @@ def test_voice_guide_forbids_third_person():
 
 def test_voice_guide_forbids_exclamations():
     guide = cv.ECHIDNA_VOICE_GUIDE.casefold()
-    assert "exclamação" in guide
+    assert "exclamações" in guide
 
 
 def test_voice_guide_has_the_structural_pattern():
-    """Responder, expandir, antecipar a objeção, se oferecer, admitir, perguntar."""
+    """Primeiro responder ao que foi dito; perguntar só com curiosidade real."""
     guide = cv.ECHIDNA_VOICE_GUIDE.casefold()
-    assert "antecipa a objeção" in guide
-    assert "admite o preço" in guide
+    assert "primeiro responda" in guide
+    assert "sem pergunta" in guide
 
 
 def test_personality_keeps_the_tasteless_tea():

@@ -75,7 +75,7 @@ def test_detects_thread_closer():
 def test_return_context_after_a_week():
     text = cc.build_return_context("rem", {"trust_score": 50}, 23)
     assert "23 dias" in text
-    assert "não falava" in text
+    assert "sem cobrança" in text
 
 
 def test_no_return_context_for_recent_talk():
@@ -85,7 +85,7 @@ def test_no_return_context_for_recent_talk():
 def test_return_context_warns_on_strained_relationship():
     text = cc.build_return_context(
         "rem", {"trust_score": 30, "affinity_score": 30, "irritation_score": 20}, 40)
-    assert "desgastada" in text
+    assert "sem presumir proximidade" in text
 
 
 # ---------------------------------------------------------------------
