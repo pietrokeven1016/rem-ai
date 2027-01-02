@@ -189,7 +189,7 @@ def test_every_test_has_question_and_theme():
 def test_test_context_asks_without_saying_it_is_a_test():
     bloco = el.test_context("morte").casefold()
     assert "não diga que é um teste" in bloco
-    assert "morre amanhã" in bloco
+    assert "sem nenhuma obrigação" in bloco
 
 
 def test_pick_test_avoids_repeats():

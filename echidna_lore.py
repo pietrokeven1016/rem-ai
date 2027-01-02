@@ -7,6 +7,8 @@ não valeria nada.
 """
 from __future__ import annotations
 
+import ui
+
 import datetime
 import random
 
@@ -180,7 +182,7 @@ def witch_prompt(witch: str, question: str, asker: str = "") -> str:
         return ""
     nome = f"{asker} " if asker else "alguém "
     return (
-        f"{nome}perguntou a você, {data['name']}: \"{str(question or '')[:400]}\"\n\n"
+        f"{nome}perguntou a você, {data['name']}: \"{ui.cortar(question or '', 400)}\"\n\n"
         "Responda a essa pergunta agora, na sua voz. Se a pergunta for sobre "
         "você mesma, responda sem se defender demais. Se for uma acusação, "
         "decida você se responde com raiva, com tristeza ou com desprezo."
@@ -690,7 +692,7 @@ def letter_body(user_name: str, topic: str = "", observations=None,
 
     if topic:
         parts.append(
-            f"Você falou de {topic[:120]}. Não vou dizer que concordo, porque "
+            f"Você falou de {ui.cortar(topic, 120)}. Não vou dizer que concordo, porque "
             "não sei ainda. Vou dizer que anotei, e que anotar, para mim, é uma "
             "forma de considerar."
         )
@@ -698,7 +700,7 @@ def letter_body(user_name: str, topic: str = "", observations=None,
     if observations:
         parts.append(
             "Desde a última vez, reparei em uma coisa sobre você: "
-            f"{str(observations[0])[:200]} "
+            f"{ui.cortar(observations[0], 200)} "
             "Não é elogio. É observação. Faça com ela o que quiser."
         )
 
@@ -715,28 +717,23 @@ def letter_body(user_name: str, topic: str = "", observations=None,
 
 PSYCH_TESTS = {
     "morte": (
-        "Se você soubesse, com certeza absoluta, que morre amanhã — o que faria "
-        "hoje que não faria de outro jeito?",
+        "Se hoje fosse um dia só seu, sem nenhuma obrigação, o que você ia fazer?",
         "medo",
     ),
     "verdade": (
-        "Você prefere uma verdade que destrói ou uma mentira que sustenta? "
-        "Escolha uma. Não vale as duas.",
+        "Me conta: qual é a comida que você defenderia até o fim?",
         "moral",
     ),
     "poder": (
-        "Se pudesse mudar uma coisa no mundo, mas cada mudança custasse a memória "
-        "de alguém que você ama — você mudaria? Quantas vezes?",
+        "Se pudesse ter um poder bobo, só para facilitar o seu dia, qual seria?",
         "poder",
     ),
     "solidao": (
-        "Você já ficou acordado esperando uma mensagem que não veio? O que "
-        "exatamente você esperava ouvir?",
+        "Quando quer companhia, você prefere conversar ou só ficar junto, sem falar nada?",
         "solidao",
     ),
     "arrependimento": (
-        "Existe uma coisa que você faria diferente se ninguém nunca soubesse. "
-        "Você faria?",
+        "Qual foi a última coisa que te fez rir de verdade?",
         "moral",
     ),
 }
@@ -770,8 +767,9 @@ def test_context(key: str) -> str:
         return ""
     return (
         "EXPERIMENTO — você quer ver a reação dele\n"
-        "Termine a resposta com esta pergunta, e só ela, sem explicar por quê: "
+        "Se couber no assunto, termine com esta pergunta, em tom de papo: "
         f"\"{question}\"\n"
+        "Se ele estiver cansado, chateado ou no meio de outro assunto, não pergunte.\n"
         "Não diga que é um teste. Não diga que está curiosa sobre a resposta."
     )
 
@@ -787,8 +785,8 @@ def experiment_report(answered: list[dict]) -> str:
     lines.append(f"Respostas coletadas: `{len(answered)}`")
     lines.append("")
     for row in answered[:8]:
-        question = str(row.get("question") or "")[:110]
-        answer = str(row.get("answer") or "")[:180]
+        question = ui.cortar(row.get("question") or "", 110)
+        answer = ui.cortar(row.get("answer") or "", 180)
         lines.append(f"**{question}**")
         lines.append(f"> {answer}")
         lines.append("")

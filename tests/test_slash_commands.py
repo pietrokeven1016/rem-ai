@@ -404,7 +404,8 @@ def _fake_interaction(uid=928304614594449459):
             return self.sent is not None or self.deferred
 
         async def send_message(self, content=None, **kwargs):
-            self.sent = content
+            embed = kwargs.get("embed")
+            self.sent = content or (embed.description if embed else None)
 
         async def defer(self, **kwargs):
             self.deferred = True
@@ -414,7 +415,8 @@ def _fake_interaction(uid=928304614594449459):
             self.sent = None
 
         async def send(self, content=None, **kwargs):
-            self.sent = content or "(embed)"
+            embed = kwargs.get("embed")
+            self.sent = content or (embed.description if embed else None) or "(embed)"
 
     class Interaction:
         def __init__(self):
@@ -455,7 +457,7 @@ def test_admin_relationship_command_owner_gets_same_dashboard_embed():
     interaction = _fake_interaction()
     member = type("Member", (), {"id": 123, "display_name": "Ana", "display_avatar": None})()
     asyncio.run(command.callback(interaction, member))
-    assert interaction.answer() == "(embed)"
+    assert interaction.answer()
     assert interaction.response.deferred is True
 
 
@@ -534,7 +536,7 @@ def test_relacionamento_is_public_for_all_characters():
     """O painel de vínculo do próprio usuário deve aparecer no canal para todos."""
     body = _command_bodies()["relacionamento"]
     assert "defer(ephemeral=False)" in body
-    assert "followup.send(embed=embed, ephemeral=False)" in body
+    assert "followup.send(embed=ui.vestir(embed, character, interaction), ephemeral=False)" in body
 
 
 def test_public_commands_are_not_ephemeral():

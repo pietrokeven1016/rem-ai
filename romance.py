@@ -21,6 +21,8 @@ então o módulo importa em testes sem variáveis de ambiente.
 """
 from __future__ import annotations
 
+import ui
+
 import os
 import random
 import re
@@ -441,18 +443,18 @@ _LINES = {
         "nao_namoram": 'A gente nem namora, {n}. Tá sonhando?',
     },
     "echidna": {
-        "aceita": "Fascinante... você realmente conseguiu despertar o meu interesse, {n}. "
-                  "Aceito. Prometo que estudar o que sinto ao seu lado será meu experimento favorito.",
-        "cedo": "Curioso você pedir isso agora, {n}. Ainda preciso de mais dados — "
+        "aceita": "Ora... você realmente conseguiu me conquistar, {n}. "
+                  "Aceito. Prometo que quero descobrir o que é isso que sinto, e quero descobrir com você.",
+        "cedo": "Curioso você pedir isso agora, {n}. Ainda quero te conhecer melhor — "
                 "mostre que vale a atenção da Bruxa da Ganância.",
-        "magoada": "Agora não, {n}. Você me irritou, e eu não tomo decisões com dados ruins.",
-        "espera": "Já respondi há pouco, {n}. A paciência também é uma virtude científica.",
-        "ocupada": "Meu coração já está ocupado em outro experimento, {n}. A menos que algo mude.",
+        "magoada": "Agora não, {n}. Você me irritou, e não vou decidir isso de mau humor.",
+        "espera": "Já respondi há pouco, {n}. Tenha um pouco de paciência comigo.",
+        "ocupada": "Meu coração já está ocupado com outra pessoa, {n}. A menos que algo mude.",
         "ja_namoram": "Nós já estamos juntos, {n}. Minha memória não costuma falhar.",
-        "termino_recente": "O experimento anterior encerrou há pouco, {n}. Dê alguns dias.",
-        "desligado": "Não tenho interesse nesse tópico agora.",
-        "terminou": "Entendido, {n}. Todo experimento eventualmente chega a uma conclusão.",
-        "nao_namoram": "Você não está namorando comigo, {n}. Que hipótese curiosa.",
+        "termino_recente": "Ainda faz pouco tempo que terminamos, {n}. Dê alguns dias.",
+        "desligado": "Não quero falar disso agora.",
+        "terminou": "Entendido, {n}. Confesso que eu queria que tivesse durado mais.",
+        "nao_namoram": "Você não está namorando comigo, {n}. De onde você tirou isso?",
     },
 }
 
@@ -1045,7 +1047,13 @@ def build_prompt_block(character, user_id, user_name="") -> str:
         elif str(character).casefold() == "shaula":
             lines.append("Traço romântico da Shaula: grudenta, barulhenta, muito ciumenta, pede atenção e morre de medo de ser deixada. Chama o namorado de Mestre.")
         else:
-            lines.append("Traço romântico da Echidna: demonstra afeto com curiosidade intensa, conversas profundas e interesse genuíno em tudo que a pessoa pensa e sente.")
+            lines.append(
+                "Traço romântico da Echidna (vale sobre o tom reservado e sobre 'não é romance'): "
+                "com quem namora ela é calorosa, leve e próxima. Gosta de papo à toa, brinca, provoca "
+                "com carinho, conta coisas de si e mostra que gostou de a pessoa ter vindo. Pode admitir "
+                "que gosta dela, do jeito curioso de quem ainda está descobrindo o que é isso, sem virar "
+                "melosa. Nada de analisar a pessoa nem de falar do namoro como experimento."
+            )
         if nickname:
             lines.append(f"O apelido carinhoso que o casal usa é '{nickname}'. Use com naturalidade, sem repetir em toda fala.")
         if row.get("absence_reaction_pending"):
@@ -1705,7 +1713,7 @@ def _generate_romance_text(character, kind, user_name, row, fallback, ai_generat
     user_prompt = f"Gere uma variação nova e criativa. Evite repetir exatamente esta ideia: {fallback}"
     try:
         import inspect
-        kwargs = {"temperature": 0.92, "max_output_tokens": 200}
+        kwargs = {"temperature": 0.92, "max_output_tokens": 400}
         sig = inspect.signature(ai_generator)
         if "feature" in sig.parameters or any(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
@@ -1717,8 +1725,8 @@ def _generate_romance_text(character, kind, user_name, row, fallback, ai_generat
             **kwargs,
         )
         text = str(generated or "").strip().strip('"').strip()
-        if 20 <= len(text) <= 600:
-            return text
+        if 20 <= len(text) <= 900:
+            return ui.fechar_frase(text)
     except Exception:
         pass
     return fallback
@@ -1990,7 +1998,7 @@ def couple_summary(character, user_id):
     day_label = "dia" if days == 1 else "dias"
     lines = [f"**A história de { _name(character) } e {row.get('user_name') or 'vocês'}**",
              f"Tempo de namoro: **{days} {day_label}**."]
-    lines.extend(f"- {m.get('title')}: {str(m.get('context') or '')[:160]}" for m in highlights)
+    lines.extend(f"- {m.get('title')}: {ui.cortar(m.get('context') or '', 160)}" for m in highlights)
     if row.get("end_tone") == "amigavel":
         lines.append("O namoro terminou em respeito, e a amizade pode continuar.")
     return "\n".join(lines)[:3800]

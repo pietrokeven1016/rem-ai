@@ -1,6 +1,8 @@
 """Comandos administrativos e de consulta pessoal, fora do núcleo dos bots."""
 from __future__ import annotations
 
+import ui
+
 import os
 import re
 import discord
@@ -179,7 +181,7 @@ async def handle_admin_relations_command(message, rem_memory, ram_memory):
                 f"Irritação: `{row.get('irritation_score', 0)}` · "
                 f"Admiração: `{row.get('admiration_score', 0)}`\n"
                 f"Interações: `{row.get('interaction_count', 0)}` · "
-                f"Nome salvo: `{str(row.get('display_name') or target_name)[:60]}`"
+                f"Nome salvo: `{ui.cortar(row.get('display_name') or target_name, 60)}`"
             )
         text = f"**Relacionamentos de {discord.utils.escape_markdown(target_name)}** (`{target_id}`)\n\n{fmt('Rem', rem)}\n\n{fmt('Ram', ram)}"
         try:
@@ -217,7 +219,7 @@ async def handle_my_promises_command(message, character: str, promise_module):
             lines = []
             for row in rows:
                 due = str(row.get("due_at") or "sem prazo")[:16].replace("T", " ")
-                lines.append(f"• {str(row.get('promise_text') or '')[:170]} (prazo: {due}; estado: {row.get('status')})")
+                lines.append(f"• {ui.cortar(row.get('promise_text') or '', 170)} (prazo: {due}; estado: {row.get('status')})")
             text = "**Promessas que ainda acompanho:**\n" + "\n".join(lines)
         await message.reply(text[:1800], mention_author=False, allowed_mentions=discord.AllowedMentions.none())
     except Exception as error:
@@ -299,7 +301,7 @@ async def handle_verify_social_command(message, memory_module):
             lines.append(
                 f"`{row.get('id')}` · {status_label} · "
                 f"{row.get('source_name') or '?'} → {row.get('subject_name') or '?'}: "
-                f"{str(row.get('claim_text') or '')[:120]}"
+                f"{ui.cortar(row.get('claim_text') or '', 120)}"
             )
         lines.append("\nUse `!verificar_relato <id> confirmar` ou `... desmentir`.")
         await message.reply("\n".join(lines)[:1900], mention_author=False,
@@ -378,24 +380,24 @@ async def handle_profile_command(message, memory_module, character="rem"):
         f"{count} interação(ões)",
     ]
     if user_memory:
-        lines.append(f"\n**Memória pessoal:** {str(user_memory)[:300]}")
+        lines.append(f"\n**Memória pessoal:** {ui.cortar(user_memory, 300)}")
 
     if memories:
         lines.append("\n**Marcas emocionais:**")
         for row in memories[:5]:
             when = str(row.get("created_at") or "")[:10]
             lines.append(f"- {when} · {row.get('kind')} ({row.get('intensity')}): "
-                         f"{str(row.get('summary') or '')[:120]}")
+                         f"{ui.cortar(row.get('summary') or '', 120)}")
 
     if consequences:
         lines.append("\n**Consequências duradouras:**")
         for row in consequences[:5]:
-            lines.append(f"- {str(row.get('consequence') or '')[:150]}")
+            lines.append(f"- {ui.cortar(row.get('consequence') or '', 150)}")
 
     if threads:
         lines.append("\n**Assuntos em andamento:**")
         for row in threads[:5]:
-            lines.append(f"- {str(row.get('topic') or '')[:140]}")
+            lines.append(f"- {ui.cortar(row.get('topic') or '', 140)}")
 
     if not (user_memory or memories or consequences or threads):
         lines.append("\n_Nada registrado sobre esta pessoa ainda._")

@@ -5,6 +5,8 @@ comandos de barra ficam finos e os testes rodam sem Discord.
 """
 from __future__ import annotations
 
+import ui
+
 from datetime import date, datetime, timedelta
 
 CHARACTER_LABELS = {"rem": "Rem", "ram": "Ram", "beatrice": "Beatrice", "echidna": "Echidna", "shaula": "Shaula"}
@@ -66,7 +68,7 @@ def consequences_report(character: str, rows) -> str:
         return f"A **{label}** não guarda nada de ruim sobre você. Por enquanto."
     lines = [f"**O que ficou marcado para a {label}:**"]
     for row in rows[:10]:
-        lines.append(f"• {str(row.get('consequence') or '')[:200]}")
+        lines.append(f"• {ui.cortar(row.get('consequence') or '', 200)}")
     return "\n".join(lines)
 
 
@@ -81,7 +83,7 @@ def threads_report(character: str, rows) -> str:
     lines = [f"**Assuntos que a {label} ainda espera continuar:**"]
     for row in rows[:10]:
         when = str(row.get("created_at") or "")[:10]
-        topic = str(row.get("topic") or "")[:180]
+        topic = ui.cortar(row.get("topic") or "", 180)
         lines.append(f"• {topic}" + (f" _(desde {when})_" if when else ""))
     return "\n".join(lines)
 
@@ -97,17 +99,17 @@ def timeline_report(character: str, memories, consequences, threads, limit: int 
     for row in memories or []:
         events.append((
             str(row.get("created_at") or ""),
-            f"_{row.get('kind')}_ — {str(row.get('summary') or '')[:140]}",
+            f"_{row.get('kind')}_ — {ui.cortar(row.get('summary') or '', 140)}",
         ))
     for row in consequences or []:
         events.append((
             str(row.get("created_at") or ""),
-            f"**marcou a relação:** {str(row.get('consequence') or '')[:140]}",
+            f"**marcou a relação:** {ui.cortar(row.get('consequence') or '', 140)}",
         ))
     for row in threads or []:
         events.append((
             str(row.get("created_at") or ""),
-            f"assunto em aberto: {str(row.get('topic') or '')[:140]}",
+            f"assunto em aberto: {ui.cortar(row.get('topic') or '', 140)}",
         ))
 
     if not events:
@@ -333,7 +335,7 @@ def gossip_report(character: str, target_name: str, relationship: dict | None,
 
     lines = [abertura]
     if temas:
-        lines.append(f"O que eu guardei: {temas[0][:160]}")
+        lines.append(f"O que eu guardei: {ui.cortar(temas[0], 600)}")
     if conversas:
         plural = "conversa" if conversas == 1 else "conversas"
         lines.append(f"_{conversas} {plural} com a {label} até agora._")
@@ -356,7 +358,7 @@ def _echidna_observation(target_name: str, band: str, temas, conversas: int) -> 
 
     lines = [abertura]
     if temas:
-        lines.append(f"O que eu registrei: {temas[0][:160]}")
+        lines.append(f"O que eu registrei: {ui.cortar(temas[0], 600)}")
     if conversas:
         plural = "conversa" if conversas == 1 else "conversas"
         lines.append(f"_{conversas} {plural} com a Echidna até agora._")

@@ -24,9 +24,9 @@ LINES = {
         "Hmpf. Azar o seu, {n}. Se mudar de ideia, peça você com o /namorar.",
     ),
     "echidna": (
-        "{n}, cheguei a uma hipótese que só você pode testar. Quer namorar comigo?",
-        "Fascinante. Então o experimento começa agora, {n}. E pretendo ser muito atenta.",
-        "Uma resposta também é um dado, {n}. Se mudar de ideia, o /namorar continua aí.",
+        "{n}, pensei bastante, e só você pode me responder. Quer namorar comigo?",
+        "Que bom. Então sente-se, {n}, porque agora vou querer você por perto.",
+        "Tudo bem, {n}, eu sei esperar. Se mudar de ideia, o /namorar continua aí.",
     ),
     "shaula": (
         "{n}! Eu não aguento mais esperar! Quer ser meu Mestre e namorar comigo?!",
