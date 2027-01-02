@@ -1,0 +1,18 @@
+ARQUIVOS DE CONFLITO RESOLVIDOS
+
+Este pacote contém somente os cinco arquivos que estavam em conflito.
+Copie estes cinco arquivos para a pasta raiz do repositório rem-ai,
+sobrescrevendo os arquivos atuais. Não substitua a pasta .git.
+
+Depois, no CMD, dentro da pasta do repositório, execute:
+
+  git add README.md ai_limits.py ai_router.py providers.py requirements.txt
+  git rebase --continue
+  git status
+
+Se o rebase terminar sem novos conflitos, envie com:
+
+  git push origin main
+
+requirements.txt foi mantido igual ao lado do GitHub porque ele já contém
+a dependência openai necessária à NVIDIA. Nenhuma chave/API token foi incluída.

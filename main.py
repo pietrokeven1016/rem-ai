@@ -2760,6 +2760,7 @@ Retorne exclusivamente JSON válido com "message" (fala natural de Echidna) e
         relacao = memory_echidna.get_relationship(user_id) or {}
         pode_perguntar = (
             not memory_echidna.experiment_created_today(user_id)
+            and random.random() < 0.25  # pergunta de vez em quando, não todo dia
             and int(relacao.get("interaction_count") or 0) >= 3
         )
         if (pending is None
@@ -2834,6 +2835,8 @@ Retorne exclusivamente JSON válido com "message" (fala natural de Echidna) e
         system_prompt, "echidna", user_id, latest_message,
         conversation_history, relationship, channel_id, memory_echidna,
     )
+    # Entra no fim do prompt para valer sobre o tom padrão e não ser cortado.
+    system_prompt += _romance_prompt_section("echidna", user_id, person_name)
     print("[IA] Echidna: iniciando geração; fallback de provedores habilitado.")
     # O que não pode ser cortado: sem isso, "me fala sobre a Beatrice" (lore)
     # passava de 14 mil e o corte pelo fim levava junto memória do membro,
